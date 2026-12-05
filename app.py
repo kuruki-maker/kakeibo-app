@@ -500,7 +500,7 @@ with st.container(key="sec_add"):
     if "add_amount" not in st.session_state:
         st.session_state["add_amount"] = None
     amount = st.number_input("金額 (円)", min_value=0, step=100, value=None,
-                             placeholder="例: 1500", key="add_amount")
+                             key="add_amount")
     with st.container(key="quickadd"):
         qcols = st.columns(5)
         for i, (label, val) in enumerate(
@@ -511,7 +511,7 @@ with st.container(key="sec_add"):
                 st.button(label, key=f"quick_{val}", use_container_width=True,
                           on_click=_inc_amount, args=(val,))
     spent_on = st.date_input("日付", value=today, key="add_date")
-    memo = st.text_input("メモ (任意)", placeholder="例: スーパー", key="add_memo")
+    memo = st.text_input("メモ (任意)", key="add_memo")
 
 
     def _submit_add():
@@ -582,35 +582,35 @@ with st.container(key="sec_repay"):
 with st.container(key="sec_list"):
     month_list(month)
 
-df_month = df
-if not df_month.empty:
-    with st.expander("支出を編集・削除する"):
-        labels = {
-            int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
-                       + (f" / {r.memo}" if r.memo else "")
-            for r in df_month.itertuples()
-        }
-        target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
-                                 format_func=lambda i: labels[i])
-        row = df_month.loc[df_month["id"] == target_id].iloc[0]
-        e_amount = st.number_input(
-            "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
-            key=f"ea_{target_id}",
-        )
-        e_date = st.date_input(
-            "日付",
-            value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
-            key=f"ed_{target_id}",
-        )
-        e_memo = st.text_input("メモ (任意)", value=row["memo"],
-                               key=f"em_{target_id}")
-        if st.button("変更を保存", use_container_width=True, key="edit_save"):
-            if e_amount and e_amount > 0:
-                update_expense(target_id, e_date, int(e_amount), e_memo)
+    df_month = df
+    if not df_month.empty:
+        with st.expander("支出を編集・削除する"):
+            labels = {
+                int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
+                           + (f" / {r.memo}" if r.memo else "")
+                for r in df_month.itertuples()
+            }
+            target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
+                                     format_func=lambda i: labels[i])
+            row = df_month.loc[df_month["id"] == target_id].iloc[0]
+            e_amount = st.number_input(
+                "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
+                key=f"ea_{target_id}",
+            )
+            e_date = st.date_input(
+                "日付",
+                value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
+                key=f"ed_{target_id}",
+            )
+            e_memo = st.text_input("メモ (任意)", value=row["memo"],
+                                   key=f"em_{target_id}")
+            if st.button("変更を保存", use_container_width=True, key="edit_save"):
+                if e_amount and e_amount > 0:
+                    update_expense(target_id, e_date, int(e_amount), e_memo)
+                    st.rerun()
+            if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
+                delete_expense(target_id)
                 st.rerun()
-        if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
-            delete_expense(target_id)
-            st.rerun()
 
 
 with st.container(key="sec_months"):
