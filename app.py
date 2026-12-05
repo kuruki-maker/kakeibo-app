@@ -120,6 +120,12 @@ st.markdown(
         border-left: 4px solid #2f7fc4; padding-left: 9px; line-height: 1.25;
       }
       .card .value.repay { color: #b7791f; }
+      .st-key-sec_visual { background: #e9f3fb; border-radius: 18px; padding: 14px 12px 8px 12px; }
+      .st-key-sec_add { background: #eafaf1; border-radius: 18px; padding: 12px 14px 6px 14px; }
+      .st-key-sec_repay { background: #fdf6e3; border-radius: 18px; padding: 12px 14px 6px 14px; }
+      .st-key-sec_list { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
+      .st-key-sec_edit { background: #fdeeee; border-radius: 18px; padding: 12px 14px 6px 14px; }
+      .st-key-sec_months { background: #e8f6f6; border-radius: 18px; padding: 12px 14px 10px 14px; }
       hr.sep {
         border: none; border-top: 3px solid #c9d8e6; border-radius: 2px;
         margin: 14px 0 2px 0;
@@ -457,80 +463,82 @@ spent = int(df["amount"].sum()) if not df.empty else 0
 remain = budget - spent
 
 # 水位サークル + 予算/使った金額
-piggy = piggy_total(df_all, today.strftime('%Y-%m'))
-st.markdown(visual_block(budget, spent, piggy), unsafe_allow_html=True)
-st.markdown(
-    f"""
-    <div class="cards">
-      <div class="card"><div class="label">予算</div>
-        <div class="value">{yen(budget) if budget else '—'}</div></div>
-      <div class="card"><div class="label">使った金額</div>
-        <div class="value spent">{yen(spent)}</div></div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-if budget > 0 and remain < 0:
-    st.error(f"予算オーバー: {yen(-remain)} 超過しています")
-if month == today.strftime("%Y-%m") and budget > 0 and remain > 0:
-    st.caption(f"今月の残り {yen(remain)} は、月が終わったら貯金箱に入ります")
-
-with st.expander("予算を設定する"):
-    new_budget = st.number_input(
-        "この月の予算 (円)", min_value=0, step=1000,
-        value=budget if budget else 100000, key=f"budget_input_{month}",
+with st.container(key="sec_visual"):
+    piggy = piggy_total(df_all, today.strftime('%Y-%m'))
+    st.markdown(visual_block(budget, spent, piggy), unsafe_allow_html=True)
+    st.markdown(
+        f"""
+        <div class="cards">
+          <div class="card"><div class="label">予算</div>
+            <div class="value">{yen(budget) if budget else '—'}</div></div>
+          <div class="card"><div class="label">使った金額</div>
+            <div class="value spent">{yen(spent)}</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    if st.button("保存する", use_container_width=True):
-        set_budget(month, int(new_budget))
-        st.rerun()
+    if budget > 0 and remain < 0:
+        st.error(f"予算オーバー: {yen(-remain)} 超過しています")
+    if month == today.strftime("%Y-%m") and budget > 0 and remain > 0:
+        st.caption(f"今月の残り {yen(remain)} は、月が終わったら貯金箱に入ります")
 
-# 支出を追加
-sep()
-st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
-
-
-def _inc_amount(value: int):
-    cur = st.session_state.get("add_amount") or 0
-    st.session_state["add_amount"] = int(cur) + value
-
-
-if "add_amount" not in st.session_state:
-    st.session_state["add_amount"] = None
-amount = st.number_input("金額 (円)", min_value=0, step=100, value=None,
-                         placeholder="例: 1500", key="add_amount")
-with st.container(key="quickadd"):
-    qcols = st.columns(5)
-    for i, (label, val) in enumerate(
-        [("+1円", 1), ("+10円", 10), ("+100円", 100),
-         ("+1,000円", 1000), ("+1万円", 10000)]
-    ):
-        with qcols[i]:
-            st.button(label, key=f"quick_{val}", use_container_width=True,
-                      on_click=_inc_amount, args=(val,))
-spent_on = st.date_input("日付", value=today, key="add_date")
-memo = st.text_input("メモ (任意)", placeholder="例: スーパー", key="add_memo")
+    with st.expander("予算を設定する"):
+        new_budget = st.number_input(
+            "この月の予算 (円)", min_value=0, step=1000,
+            value=budget if budget else 100000, key=f"budget_input_{month}",
+        )
+        if st.button("保存する", use_container_width=True):
+            set_budget(month, int(new_budget))
+            st.rerun()
 
 
-def _submit_add():
-    amt = st.session_state.get("add_amount")
-    if not amt or amt <= 0:
-        st.session_state["add_error"] = True
-        return
-    d = st.session_state.get("add_date", date.today())
-    add_expense(d, int(amt), st.session_state.get("add_memo", ""))
-    st.session_state["month"] = d.strftime("%Y-%m")
-    st.session_state["add_amount"] = None
-    st.session_state["add_memo"] = ""
-    st.session_state["add_error"] = False
-    st.session_state["add_done"] = True
+with st.container(key="sec_add"):
+    st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
 
 
-st.button("追加する", type="primary", use_container_width=True,
-          key="add_submit", on_click=_submit_add)
-if st.session_state.pop("add_error", False):
-    st.error("金額を入れてください")
-if st.session_state.pop("add_done", False):
-    st.toast("追加しました")
+    def _inc_amount(value: int):
+        cur = st.session_state.get("add_amount") or 0
+        st.session_state["add_amount"] = int(cur) + value
+
+
+    if "add_amount" not in st.session_state:
+        st.session_state["add_amount"] = None
+    amount = st.number_input("金額 (円)", min_value=0, step=100, value=None,
+                             placeholder="例: 1500", key="add_amount")
+    with st.container(key="quickadd"):
+        qcols = st.columns(5)
+        for i, (label, val) in enumerate(
+            [("+1円", 1), ("+10円", 10), ("+100円", 100),
+             ("+1,000円", 1000), ("+1万円", 10000)]
+        ):
+            with qcols[i]:
+                st.button(label, key=f"quick_{val}", use_container_width=True,
+                          on_click=_inc_amount, args=(val,))
+    spent_on = st.date_input("日付", value=today, key="add_date")
+    memo = st.text_input("メモ (任意)", placeholder="例: スーパー", key="add_memo")
+
+
+    def _submit_add():
+        amt = st.session_state.get("add_amount")
+        if not amt or amt <= 0:
+            st.session_state["add_error"] = True
+            return
+        d = st.session_state.get("add_date", date.today())
+        add_expense(d, int(amt), st.session_state.get("add_memo", ""))
+        st.session_state["month"] = d.strftime("%Y-%m")
+        st.session_state["add_amount"] = None
+        st.session_state["add_memo"] = ""
+        st.session_state["add_error"] = False
+        st.session_state["add_done"] = True
+
+
+    st.button("追加する", type="primary", use_container_width=True,
+              key="add_submit", on_click=_submit_add)
+    if st.session_state.pop("add_error", False):
+        st.error("金額を入れてください")
+    if st.session_state.pop("add_done", False):
+        st.toast("追加しました")
+
 
 # 今月の一覧 + 編集・削除 (10秒ごとに自動更新)
 @st.fragment(run_every="10s")
@@ -538,7 +546,6 @@ def month_list(month: str):
     df_all = load_all()
     df = (df_all[df_all["spent_on"].str.startswith(month)]
           if not df_all.empty else df_all)
-    sep()
     st.markdown("<div class='section-title'>この月の支出</div>",
                 unsafe_allow_html=True)
     if df.empty:
@@ -551,85 +558,86 @@ def month_list(month: str):
                  hide_index=True)
 
 
-# 返済額 (くるき / あかり を横並び)
-sep()
-st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
-repay_k = get_repayment(month, "くるき")
-repay_a = get_repayment(month, "あかり")
-st.markdown(
-    f"""
-    <div class="cards">
-      <div class="card"><div class="label">くるき</div>
-        <div class="value repay">{yen(repay_k)}</div></div>
-      <div class="card"><div class="label">あかり</div>
-        <div class="value repay">{yen(repay_a)}</div></div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-with st.expander("返済額を入力する"):
-    rk = st.number_input("くるき の返済額 (円)", min_value=0, step=100,
-                         value=repay_k, key=f"rk_{month}")
-    ra = st.number_input("あかり の返済額 (円)", min_value=0, step=100,
-                         value=repay_a, key=f"ra_{month}")
-    if st.button("返済額を保存", use_container_width=True):
-        set_repayment(month, "くるき", int(rk))
-        set_repayment(month, "あかり", int(ra))
-        st.rerun()
-
-month_list(month)
-
-df_month = df
-if not df_month.empty:
-    with st.expander("支出を編集・削除する"):
-        labels = {
-            int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
-                       + (f" / {r.memo}" if r.memo else "")
-            for r in df_month.itertuples()
-        }
-        target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
-                                 format_func=lambda i: labels[i])
-        row = df_month.loc[df_month["id"] == target_id].iloc[0]
-        e_amount = st.number_input(
-            "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
-            key=f"ea_{target_id}",
-        )
-        e_date = st.date_input(
-            "日付",
-            value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
-            key=f"ed_{target_id}",
-        )
-        e_memo = st.text_input("メモ (任意)", value=row["memo"],
-                               key=f"em_{target_id}")
-        if st.button("変更を保存", use_container_width=True, key="edit_save"):
-            if e_amount and e_amount > 0:
-                update_expense(target_id, e_date, int(e_amount), e_memo)
-                st.rerun()
-        if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
-            delete_expense(target_id)
+with st.container(key="sec_repay"):
+    st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
+    repay_k = get_repayment(month, "くるき")
+    repay_a = get_repayment(month, "あかり")
+    st.markdown(
+        f"""
+        <div class="cards">
+          <div class="card"><div class="label">くるき</div>
+            <div class="value repay">{yen(repay_k)}</div></div>
+          <div class="card"><div class="label">あかり</div>
+            <div class="value repay">{yen(repay_a)}</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.expander("返済額を入力する"):
+        rk = st.number_input("くるき の返済額 (円)", min_value=0, step=100,
+                             value=repay_k, key=f"rk_{month}")
+        ra = st.number_input("あかり の返済額 (円)", min_value=0, step=100,
+                             value=repay_a, key=f"ra_{month}")
+        if st.button("返済額を保存", use_container_width=True):
+            set_repayment(month, "くるき", int(rk))
+            set_repayment(month, "あかり", int(ra))
             st.rerun()
 
-# 直近6ヶ月 (常時表示・今月基準 / 一番下)
-sep()
-st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
-            unsafe_allow_html=True)
-months6 = [shift_month(today.strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
-totals = {}
-for mm in months6:
-    if not df_all.empty:
-        totals[mm] = int(df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum())
-    else:
-        totals[mm] = 0
-max_total = max(totals.values()) if totals else 0
-rows_html = []
-for mm in months6:
-    yy, mo = mm.split("-")
-    w = (totals[mm] / max_total * 100) if max_total > 0 else 0
-    cur = " current" if mm == today.strftime("%Y-%m") else ""
-    rows_html.append(
-        f"<div class='mrow'><div class='mlabel'>{int(mo)}月</div>"
-        f"<div class='mbar-wrap'><div class='mbar{cur}' style='width:{w:.1f}%'></div></div>"
-        f"<div class='mval'>{yen(totals[mm])}</div></div>"
-    )
-st.markdown("".join(rows_html), unsafe_allow_html=True)
+with st.container(key="sec_list"):
+    month_list(month)
+
+with st.container(key="sec_edit"):
+    df_month = df
+    if not df_month.empty:
+        with st.expander("支出を編集・削除する"):
+            labels = {
+                int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
+                           + (f" / {r.memo}" if r.memo else "")
+                for r in df_month.itertuples()
+            }
+            target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
+                                     format_func=lambda i: labels[i])
+            row = df_month.loc[df_month["id"] == target_id].iloc[0]
+            e_amount = st.number_input(
+                "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
+                key=f"ea_{target_id}",
+            )
+            e_date = st.date_input(
+                "日付",
+                value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
+                key=f"ed_{target_id}",
+            )
+            e_memo = st.text_input("メモ (任意)", value=row["memo"],
+                                   key=f"em_{target_id}")
+            if st.button("変更を保存", use_container_width=True, key="edit_save"):
+                if e_amount and e_amount > 0:
+                    update_expense(target_id, e_date, int(e_amount), e_memo)
+                    st.rerun()
+            if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
+                delete_expense(target_id)
+                st.rerun()
+
+
+with st.container(key="sec_months"):
+    st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
+                unsafe_allow_html=True)
+    months6 = [shift_month(today.strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
+    totals = {}
+    for mm in months6:
+        if not df_all.empty:
+            totals[mm] = int(df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum())
+        else:
+            totals[mm] = 0
+    max_total = max(totals.values()) if totals else 0
+    rows_html = []
+    for mm in months6:
+        yy, mo = mm.split("-")
+        w = (totals[mm] / max_total * 100) if max_total > 0 else 0
+        cur = " current" if mm == today.strftime("%Y-%m") else ""
+        rows_html.append(
+            f"<div class='mrow'><div class='mlabel'>{int(mo)}月</div>"
+            f"<div class='mbar-wrap'><div class='mbar{cur}' style='width:{w:.1f}%'></div></div>"
+            f"<div class='mval'>{yen(totals[mm])}</div></div>"
+        )
+    st.markdown("".join(rows_html), unsafe_allow_html=True)
 
