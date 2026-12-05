@@ -11,6 +11,7 @@
 - Secrets / 環境変数に DATABASE_URL (PostgreSQL) があればそちらを使う
 """
 
+import calendar as _calendar
 import os
 from datetime import date, datetime
 
@@ -43,6 +44,22 @@ st.markdown(
       div.stButton > button {
         border-radius: 999px; border: 1px solid #dbe4ee; background: #fff;
         color: #0f2a43; font-weight: 700; min-height: 2.6rem;
+      }
+      .st-key-monthnav div.stButton > button {
+        min-height: 2rem; height: 2rem; padding: 0; font-size: .85rem;
+      }
+      .st-key-quickadd div.stButton > button {
+        min-height: 2.1rem; padding: 0 .1rem; font-size: .8rem; border-radius: 10px;
+      }
+      div[data-testid="stPopoverBody"] div.stButton > button {
+        min-height: 2rem; padding: 0 .1rem; font-size: .85rem; border-radius: 8px;
+      }
+      div[data-testid="stPopoverBody"] button[kind="primary"] {
+        min-height: 2rem !important; font-size: .85rem !important; border-radius: 8px !important;
+      }
+      div[data-testid="stPopover"] > div > button {
+        border-radius: 12px; border: 1px solid #dbe4ee; background: #fff;
+        color: #0f2a43; font-weight: 700; min-height: 2.8rem;
       }
       div.stButton > button:hover { border-color: #2f7fc4; color: #2f7fc4; }
       button[kind="primary"] {
@@ -205,6 +222,72 @@ def shift_month(month: str, delta: int) -> str:
     return f"{y:04d}-{m:02d}"
 
 
+WEEKDAYS_JP = "月火水木金土日"  # date.weekday(): 月=0
+
+
+def _set_date(state_key: str, d: date):
+    st.session_state[state_key] = d
+
+
+def _shift_view(view_key: str, delta: int):
+    st.session_state[view_key] = shift_month(st.session_state[view_key], delta)
+
+
+def japanese_date_picker(state_key: str, default: date) -> date:
+    """曜日が日本語のカレンダーをポップオーバーで表示する日付ピッカー。"""
+    if state_key not in st.session_state:
+        st.session_state[state_key] = default
+    sel: date = st.session_state[state_key]
+    view_key = state_key + "_view"
+    if view_key not in st.session_state:
+        st.session_state[view_key] = sel.strftime("%Y-%m")
+
+    label = f"{sel.year}年{sel.month}月{sel.day}日（{WEEKDAYS_JP[sel.weekday()]}）"
+    st.caption("日付")
+    with st.popover(label, use_container_width=True):
+        view = st.session_state[view_key]
+        vy, vm = map(int, view.split("-"))
+        c1, c2, c3 = st.columns([1, 3, 1])
+        with c1:
+            st.button("◀", key=view_key + "_prev", use_container_width=True,
+                      on_click=_shift_view, args=(view_key, -1))
+        with c2:
+            st.markdown(
+                f"<div style='text-align:center;font-weight:900;color:#0f2a43;"
+                f"padding-top:.35rem;'>{vy}年{vm}月</div>",
+                unsafe_allow_html=True,
+            )
+        with c3:
+            st.button("▶", key=view_key + "_next", use_container_width=True,
+                      on_click=_shift_view, args=(view_key, 1))
+        st.markdown(
+            "<div style='display:flex;text-align:center;font-size:.8rem;"
+            "font-weight:700;color:#51637a;margin:.3rem 0;'>"
+            "<div style='flex:1;color:#d35450;'>日</div><div style='flex:1;'>月</div>"
+            "<div style='flex:1;'>火</div><div style='flex:1;'>水</div>"
+            "<div style='flex:1;'>木</div><div style='flex:1;'>金</div>"
+            "<div style='flex:1;color:#2f7fc4;'>土</div></div>",
+            unsafe_allow_html=True,
+        )
+        weeks = _calendar.Calendar(firstweekday=6).monthdayscalendar(vy, vm)
+        for wi, week in enumerate(weeks):
+            cols = st.columns(7)
+            for di, dnum in enumerate(week):
+                with cols[di]:
+                    if dnum == 0:
+                        st.markdown("<div style='height:2rem;'></div>",
+                                    unsafe_allow_html=True)
+                    else:
+                        d = date(vy, vm, dnum)
+                        st.button(
+                            str(dnum), key=f"{state_key}_{view}_{dnum}",
+                            use_container_width=True,
+                            type="primary" if d == sel else "secondary",
+                            on_click=_set_date, args=(state_key, d),
+                        )
+    return st.session_state[state_key]
+
+
 # ---------------------------------------------------------------- 水位サークル
 def water_circle(budget: int, spent: int) -> str:
     remain = budget - spent
@@ -280,18 +363,23 @@ if "month" not in st.session_state:
 
 st.markdown("<h1 class='app-title'>ふたり家計簿</h1>", unsafe_allow_html=True)
 
-nav_l, nav_c, nav_r = st.columns([1, 3, 1])
-with nav_l:
-    if st.button("◀", use_container_width=True):
-        st.session_state["month"] = shift_month(st.session_state["month"], -1)
-        st.rerun()
-with nav_c:
-    y, m = st.session_state["month"].split("-")
-    st.markdown(f"<div class='month-nav'>{y}年{int(m)}月</div>", unsafe_allow_html=True)
-with nav_r:
-    if st.button("▶", use_container_width=True):
-        st.session_state["month"] = shift_month(st.session_state["month"], 1)
-        st.rerun()
+with st.container(key="monthnav"):
+    nav_l, nav_c, nav_r = st.columns([1, 4, 1])
+    with nav_l:
+        if st.button("◀", use_container_width=True, key="nav_prev"):
+            st.session_state["month"] = shift_month(st.session_state["month"], -1)
+            st.rerun()
+    with nav_c:
+        y, m = st.session_state["month"].split("-")
+        st.markdown(
+            f"<div class='month-nav' style='font-size:1.2rem;padding-top:.15rem;'>"
+            f"{y}年{int(m)}月</div>",
+            unsafe_allow_html=True,
+        )
+    with nav_r:
+        if st.button("▶", use_container_width=True, key="nav_next"):
+            st.session_state["month"] = shift_month(st.session_state["month"], 1)
+            st.rerun()
 
 month = st.session_state["month"]
 df_all = load_all()
@@ -350,20 +438,50 @@ st.markdown("".join(rows_html), unsafe_allow_html=True)
 
 # 支出を追加
 st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
-with st.form("add_form", clear_on_submit=True):
-    amount = st.number_input("金額 (円)", min_value=1, step=100, value=None,
-                             placeholder="例: 1500")
-    spent_on = st.date_input("日付", value=today)
-    memo = st.text_input("メモ (任意)", placeholder="例: スーパー")
-    submitted = st.form_submit_button("追加する", type="primary",
-                                      use_container_width=True)
-    if submitted:
-        if amount is None or amount <= 0:
-            st.error("金額を入れてください")
-        else:
-            add_expense(spent_on, int(amount), memo)
-            st.session_state["month"] = spent_on.strftime("%Y-%m")
-            st.rerun()
+
+
+def _inc_amount(value: int):
+    cur = st.session_state.get("add_amount") or 0
+    st.session_state["add_amount"] = int(cur) + value
+
+
+if "add_amount" not in st.session_state:
+    st.session_state["add_amount"] = None
+amount = st.number_input("金額 (円)", min_value=0, step=100, value=None,
+                         placeholder="例: 1500", key="add_amount")
+with st.container(key="quickadd"):
+    qcols = st.columns(5)
+    for i, (label, val) in enumerate(
+        [("+1円", 1), ("+10円", 10), ("+100円", 100),
+         ("+1,000円", 1000), ("+1万円", 10000)]
+    ):
+        with qcols[i]:
+            st.button(label, key=f"quick_{val}", use_container_width=True,
+                      on_click=_inc_amount, args=(val,))
+spent_on = japanese_date_picker("add_date", today)
+memo = st.text_input("メモ (任意)", placeholder="例: スーパー", key="add_memo")
+
+
+def _submit_add():
+    amt = st.session_state.get("add_amount")
+    if not amt or amt <= 0:
+        st.session_state["add_error"] = True
+        return
+    d = st.session_state.get("add_date", date.today())
+    add_expense(d, int(amt), st.session_state.get("add_memo", ""))
+    st.session_state["month"] = d.strftime("%Y-%m")
+    st.session_state["add_amount"] = None
+    st.session_state["add_memo"] = ""
+    st.session_state["add_error"] = False
+    st.session_state["add_done"] = True
+
+
+st.button("追加する", type="primary", use_container_width=True,
+          key="add_submit", on_click=_submit_add)
+if st.session_state.pop("add_error", False):
+    st.error("金額を入れてください")
+if st.session_state.pop("add_done", False):
+    st.toast("追加しました")
 
 # 今月の一覧 + 編集・削除 (10秒ごとに自動更新)
 @st.fragment(run_every="10s")
@@ -396,18 +514,20 @@ if not df_month.empty:
         target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
                                  format_func=lambda i: labels[i])
         row = df_month.loc[df_month["id"] == target_id].iloc[0]
-        with st.form("edit_form"):
-            e_amount = st.number_input("金額 (円)", min_value=1, step=100,
-                                       value=int(row["amount"]), key="edit_amount")
-            e_date = st.date_input(
-                "日付",
-                value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
-                key="edit_date",
-            )
-            e_memo = st.text_input("メモ (任意)", value=row["memo"], key="edit_memo")
-            if st.form_submit_button("変更を保存", use_container_width=True):
+        e_amount = st.number_input(
+            "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
+            key=f"ea_{target_id}",
+        )
+        e_date = japanese_date_picker(
+            f"ed_{target_id}",
+            datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
+        )
+        e_memo = st.text_input("メモ (任意)", value=row["memo"],
+                               key=f"em_{target_id}")
+        if st.button("変更を保存", use_container_width=True, key="edit_save"):
+            if e_amount and e_amount > 0:
                 update_expense(target_id, e_date, int(e_amount), e_memo)
                 st.rerun()
-        if st.button("この支出を削除", use_container_width=True):
+        if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
             delete_expense(target_id)
             st.rerun()
