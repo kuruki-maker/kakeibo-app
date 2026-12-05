@@ -121,7 +121,7 @@ st.markdown(
       }
       .card .value.repay { color: #b7791f; }
       .st-key-sec_visual { background: #e9f3fb; border-radius: 18px; padding: 14px 12px 8px 12px; position: relative; }
-      .st-key-piggy_tap { position: absolute; top: 10px; right: 8px; width: 138px; height: 196px; z-index: 5; }
+      .st-key-piggy_tap { position: absolute; top: 10px; left: calc(50% + 28px); width: 152px; height: 200px; z-index: 5; }
       .st-key-piggy_tap button { width: 100%; height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
       .st-key-sec_add { background: #eafaf1; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_repay { background: #fdf6e3; border-radius: 18px; padding: 12px 14px 6px 14px; }
