@@ -231,10 +231,12 @@ except Exception:
     pass
 
 
-def load_all() -> pd.DataFrame:
+def _load_all_db() -> pd.DataFrame:
     with engine.connect() as conn:
         rows = conn.execute(
-            select(expenses).order_by(expenses.c.spent_on.desc(), expenses.c.id.desc())
+            select(expenses.c.id, expenses.c.spent_on, expenses.c.amount,
+                   expenses.c.memo)
+            .order_by(expenses.c.spent_on.desc(), expenses.c.id.desc())
         ).mappings().all()
     df = pd.DataFrame(rows)
     if df.empty:
@@ -242,9 +244,19 @@ def load_all() -> pd.DataFrame:
     return df
 
 
+@st.cache_data(ttl=4, show_spinner=False)
+def _load_all_cached() -> pd.DataFrame:
+    return _load_all_db()
+
+
+def load_all() -> pd.DataFrame:
+    return _load_all_cached().copy()
+
+
 DEFAULT_BUDGET = 50000
 
 
+@st.cache_data(ttl=4, show_spinner=False)
 def get_budget(month: str) -> int:
     with engine.connect() as conn:
         row = conn.execute(
@@ -264,8 +276,10 @@ def set_budget(month: str, amount: int) -> None:
             )
         else:
             conn.execute(budgets.insert().values(month=month, amount=amount))
+    st.cache_data.clear()
 
 
+@st.cache_data(ttl=4, show_spinner=False)
 def get_repayment(month: str, person: str) -> int:
     with engine.connect() as conn:
         row = conn.execute(
@@ -295,12 +309,12 @@ def set_repayment(month: str, person: str, amount: int) -> None:
                     month=month, person=person, amount=int(amount)
                 )
             )
+    st.cache_data.clear()
 
 
 def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
     """確定した過去月について、予算 - 使った金額 (プラス分のみ) の累積。"""
-    with engine.connect() as conn:
-        rows = conn.execute(select(budgets)).mappings().all()
+    rows = _budget_rows()
     total = 0
     for r in rows:
         mm = r["month"]
@@ -318,6 +332,14 @@ def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
     return total - total_piggy_used()
 
 
+@st.cache_data(ttl=4, show_spinner=False)
+def _budget_rows():
+    with engine.connect() as conn:
+        rows = conn.execute(select(budgets)).mappings().all()
+    return [dict(r) for r in rows]
+
+
+@st.cache_data(ttl=4, show_spinner=False)
 def total_piggy_used() -> int:
     with engine.connect() as conn:
         row = conn.execute(select(piggy_uses.c.amount)).all()
@@ -331,8 +353,10 @@ def add_piggy_use(amount: int, memo: str = "") -> None:
                 used_on=date.today().isoformat(), amount=int(amount), memo=memo
             )
         )
+    st.cache_data.clear()
 
 
+@st.cache_data(ttl=4, show_spinner=False)
 def load_piggy_uses(limit: int = 20):
     try:
         with engine.connect() as conn:
@@ -352,6 +376,7 @@ def add_expense(spent_on: date, amount: int, memo: str):
                 category="", payer="", memo=memo.strip(),
             )
         )
+    st.cache_data.clear()
 
 
 def update_expense(eid: int, spent_on: date, amount: int, memo: str):
@@ -361,11 +386,13 @@ def update_expense(eid: int, spent_on: date, amount: int, memo: str):
                 spent_on=spent_on.isoformat(), amount=int(amount), memo=memo.strip(),
             )
         )
+    st.cache_data.clear()
 
 
 def delete_expense(eid: int):
     with engine.begin() as conn:
         conn.execute(expenses.delete().where(expenses.c.id == eid))
+    st.cache_data.clear()
 
 
 def yen(n: int) -> str:
