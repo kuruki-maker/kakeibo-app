@@ -205,6 +205,13 @@ repayments = Table(
     Column("person", String(50), primary_key=True),
     Column("amount", Integer, nullable=False),
 )
+piggy_uses = Table(
+    "piggy_uses",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("used_on", String(10), nullable=False),
+    Column("amount", Integer, nullable=False),
+)
 metadata.create_all(engine)
 
 
@@ -292,7 +299,22 @@ def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
         diff = int(r["amount"]) - spent_mm
         if diff > 0:
             total += diff
-    return total
+    return total - total_piggy_used()
+
+
+def total_piggy_used() -> int:
+    with engine.connect() as conn:
+        row = conn.execute(select(piggy_uses.c.amount)).all()
+    return sum(int(r[0]) for r in row)
+
+
+def add_piggy_use(amount: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            piggy_uses.insert().values(
+                used_on=date.today().isoformat(), amount=int(amount)
+            )
+        )
 
 
 def add_expense(spent_on: date, amount: int, memo: str):
@@ -494,8 +516,28 @@ def live_visual(month: str):
         st.error(f"予算オーバー: {yen(spent_m - budget_m)} 超過しています")
 
 
+@st.dialog("貯金箱から使う")
+def piggy_use_dialog():
+    bal = piggy_total(load_all(), date.today().strftime("%Y-%m"))
+    st.write(f"いまの貯金箱: **{yen(bal)}**")
+    amt = st.number_input("使う金額", min_value=0, step=100, value=None,
+                          key="piggy_use_amount")
+    if st.button("この金額を引く", type="primary", use_container_width=True):
+        if not amt or amt <= 0:
+            st.error("金額を入れてください")
+        elif amt > bal:
+            st.error(f"貯金箱の残高 ({yen(bal)}) を超えています")
+        else:
+            add_piggy_use(int(amt))
+            st.rerun()
+
+
 with st.container(key="sec_visual"):
     live_visual(month)
+    piggy_now = piggy_total(df_all, today.strftime("%Y-%m"))
+    if st.button(f"🐷 貯金箱を使う（残高 {yen(piggy_now)}）",
+                 use_container_width=True, key="piggy_use_open"):
+        piggy_use_dialog()
 
     with st.expander("予算を設定する"):
         new_budget = st.number_input(
