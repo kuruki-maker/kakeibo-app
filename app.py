@@ -524,9 +524,8 @@ def live_visual(month: str):
     spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
     piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
     st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
-    with st.container(key="piggytap"):
-        if st.button("貯金箱を使う", key="piggy_tap"):
-            piggy_use_dialog()
+    if st.button("貯金箱を使う", key="piggy_tap"):
+        piggy_use_dialog()
     st.markdown(
         f"""
         <div class="cards">
@@ -557,11 +556,26 @@ def piggy_use_dialog():
         else:
             add_piggy_use(int(amt), memo)
             st.rerun()
+    st.divider()
+    st.markdown("**残高を手動で変更する**")
+    new_bal = st.number_input("新しい残高", min_value=0, step=100, value=None,
+                              key="piggy_set_amount")
+    if st.button("残高を変更する", use_container_width=True):
+        if new_bal is None:
+            st.error("金額を入れてください")
+        elif int(new_bal) == bal:
+            st.info("いまの残高と同じです")
+        else:
+            # 残高 = 余りの累積 - 使った累積 なので、差分を使った分として記録する
+            add_piggy_use(bal - int(new_bal), "残高の手動調整")
+            st.rerun()
     uses = load_piggy_uses()
     if uses:
         st.markdown("**使用記録**")
         for u in uses:
-            line = f"- {u['used_on']} / {yen(int(u['amount']))}"
+            amt_u = int(u["amount"])
+            amt_label = yen(amt_u) if amt_u >= 0 else f"＋{yen(-amt_u)}"
+            line = f"- {u['used_on']} / {amt_label}"
             if u["memo"]:
                 line += f" / {u['memo']}"
             st.markdown(line)
