@@ -215,6 +215,18 @@ piggy_uses = Table(
 )
 metadata.create_all(engine)
 
+# 旧スキーマ移行: piggy_uses に memo 列が無ければ追加する
+try:
+    from sqlalchemy import inspect as _inspect, text as _text
+    _cols = [c["name"] for c in _inspect(engine).get_columns("piggy_uses")]
+    if "memo" not in _cols:
+        with engine.begin() as _conn:
+            _conn.execute(_text(
+                "ALTER TABLE piggy_uses ADD COLUMN memo VARCHAR(200) NOT NULL DEFAULT ''"
+            ))
+except Exception:
+    pass
+
 
 def load_all() -> pd.DataFrame:
     with engine.connect() as conn:
@@ -319,11 +331,14 @@ def add_piggy_use(amount: int, memo: str = "") -> None:
 
 
 def load_piggy_uses(limit: int = 20):
-    with engine.connect() as conn:
-        rows = conn.execute(
-            select(piggy_uses).order_by(piggy_uses.c.id.desc()).limit(limit)
-        ).mappings().all()
-    return [dict(r) for r in rows]
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                select(piggy_uses).order_by(piggy_uses.c.id.desc()).limit(limit)
+            ).mappings().all()
+        return [dict(r) for r in rows]
+    except Exception:
+        return []
 
 
 def add_expense(spent_on: date, amount: int, memo: str):
@@ -431,14 +446,6 @@ def visual_block(budget: int, spent: int, piggy: int) -> str:
               font-weight="700" fill="#51637a">あと {pct_label}</text>
       </svg>
     """
-    return f"""
-    <div style="display:flex;align-items:center;justify-content:center;padding:4px 0 0 0;">
-      <div>{circle_svg}</div>
-    </div>
-    """
-
-def piggy_block(piggy: int) -> str:
-    """貯金箱のイラスト (タップで使える)。"""
     piggy_svg = """
       <svg viewBox="0 0 120 108" width="104" height="94" role="img"
            style="max-width:30vw;height:auto;">
@@ -459,14 +466,15 @@ def piggy_block(piggy: int) -> str:
       </svg>
     """
     return f"""
-    <div style="text-align:center;padding-top:26px;">
-      <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:#c96b84;">貯金箱</div>
-      <div style="font-size:1.28rem;font-weight:900;color:#0f2a43;margin:1px 0 0 0;">{yen(piggy)}</div>
-      <div>{piggy_svg}</div>
-      <div style="font-size:.66rem;color:#9db2c8;margin-top:2px;">タップで使えます</div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:2px;padding:4px 0 0 0;">
+      <div>{circle_svg}</div>
+      <div style="text-align:center;min-width:112px;">
+        <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:#c96b84;">貯金箱</div>
+        <div style="font-size:1.28rem;font-weight:900;color:#0f2a43;margin:1px 0 0 0;">{yen(piggy)}</div>
+        <div>{piggy_svg}</div>
+      </div>
     </div>
     """
-
 
 # ---------------------------------------------------------------- 画面
 today = date.today()
@@ -515,13 +523,10 @@ def live_visual(month: str):
     budget_m = get_budget(month)
     spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
     piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
-    vc, pc = st.columns([5, 4])
-    with vc:
-        st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
-    with pc:
-        with st.container(key="piggytap"):
-            st.markdown(piggy_block(piggy_m), unsafe_allow_html=True)
-            st.button("貯金箱を使う", key="piggy_tap", on_click=piggy_use_dialog)
+    st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
+    with st.container(key="piggytap"):
+        if st.button("貯金箱を使う", key="piggy_tap"):
+            piggy_use_dialog()
     st.markdown(
         f"""
         <div class="cards">
