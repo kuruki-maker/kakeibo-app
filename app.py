@@ -115,9 +115,11 @@ st.markdown(
       .card .value { font-size: 1.45rem; font-weight: 900; color: #0f2a43; margin-top: 2px; }
       .card .value.spent { color: #d35450; }
       .section-title {
-        font-size: .95rem; font-weight: 900; color: #0f2a43;
-        margin: 22px 0 8px 0; letter-spacing: .04em;
+        font-size: .98rem; font-weight: 900; color: #0f2a43;
+        margin: 24px 0 10px 0; letter-spacing: .05em;
+        border-left: 4px solid #2f7fc4; padding-left: 9px; line-height: 1.25;
       }
+      .card .value.repay { color: #b7791f; }
       .mrow { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
       .mrow .mlabel { width: 3.4rem; font-size: .85rem; font-weight: 700; color: #51637a; }
       .mrow .mbar-wrap { flex: 1; background: #eef3f8; border-radius: 999px; height: 12px; overflow: hidden; }
@@ -187,6 +189,13 @@ budgets = Table(
     Column("month", String(7), primary_key=True),
     Column("amount", Integer, nullable=False),
 )
+repayments = Table(
+    "repayments",
+    metadata,
+    Column("month", String(7), primary_key=True),
+    Column("person", String(50), primary_key=True),
+    Column("amount", Integer, nullable=False),
+)
 metadata.create_all(engine)
 
 
@@ -220,6 +229,58 @@ def set_budget(month: str, amount: int) -> None:
             )
         else:
             conn.execute(budgets.insert().values(month=month, amount=amount))
+
+
+def get_repayment(month: str, person: str) -> int:
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(repayments.c.amount).where(
+                repayments.c.month == month, repayments.c.person == person
+            )
+        ).first()
+    return int(row[0]) if row else 0
+
+
+def set_repayment(month: str, person: str, amount: int) -> None:
+    with engine.begin() as conn:
+        exists = conn.execute(
+            select(repayments.c.month).where(
+                repayments.c.month == month, repayments.c.person == person
+            )
+        ).first()
+        if exists:
+            conn.execute(
+                repayments.update().where(
+                    repayments.c.month == month, repayments.c.person == person
+                ).values(amount=int(amount))
+            )
+        else:
+            conn.execute(
+                repayments.insert().values(
+                    month=month, person=person, amount=int(amount)
+                )
+            )
+
+
+def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
+    """確定した過去月について、予算 - 使った金額 (プラス分のみ) の累積。"""
+    with engine.connect() as conn:
+        rows = conn.execute(select(budgets)).mappings().all()
+    total = 0
+    for r in rows:
+        mm = r["month"]
+        if mm >= current_month:
+            continue  # 今月以降はまだ確定していないので入れない
+        if df_all.empty:
+            spent_mm = 0
+        else:
+            spent_mm = int(
+                df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum()
+            )
+        diff = int(r["amount"]) - spent_mm
+        if diff > 0:
+            total += diff
+    return total
 
 
 def add_expense(spent_on: date, amount: int, memo: str):
@@ -263,13 +324,13 @@ def shift_month(month: str, delta: int) -> str:
 
 
 # ---------------------------------------------------------------- 水位サークル
-def water_circle(budget: int, spent: int) -> str:
+def visual_block(budget: int, spent: int, piggy: int) -> str:
+    """水位サークル + 貯金箱 を横並びにしたメインビジュアル。"""
     remain = budget - spent
     if budget > 0:
         pct = max(0.0, min(1.0, remain / budget))
     else:
         pct = 0.0
-    # 内円: 中心(100,100) r=86 → 上端14 / 下端186
     water_top = 186 - pct * 172
     wave_y = water_top - 8
     if remain < 0:
@@ -285,10 +346,9 @@ def water_circle(budget: int, spent: int) -> str:
         "T200,8 T225,8 T250,8 T275,8 T300,8 T325,8 T350,8 T375,8 T400,8 "
         "V212 H0 Z"
     )
-    return f"""
-    <div style="display:flex;justify-content:center;padding:6px 0 2px 0;">
-      <svg viewBox="0 0 200 200" width="270" height="270" role="img"
-           style="max-width:78vw;height:auto;">
+    circle_svg = f"""
+      <svg viewBox="0 0 200 200" width="205" height="205" role="img"
+           style="max-width:56vw;height:auto;">
         <defs>
           <clipPath id="clip"><circle cx="100" cy="100" r="86"/></clipPath>
           <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
@@ -299,33 +359,59 @@ def water_circle(budget: int, spent: int) -> str:
         <circle cx="100" cy="100" r="92" fill="#ffffff"/>
         <circle cx="100" cy="100" r="86" fill="#eef5fb"/>
         <g clip-path="url(#clip)">
-          <g>
-            <path d="{wave}" fill="url(#water)" opacity="0.55"
-                  transform="translate(0,{wave_y})">
-              <animateTransform attributeName="transform" type="translate"
-                values="-200,{wave_y}; 0,{wave_y}" dur="7s" repeatCount="indefinite"
-                additive="replace"/>
-            </path>
-            <path d="{wave}" fill="url(#water)"
-                  transform="translate(0,{wave_y + 3})">
-              <animateTransform attributeName="transform" type="translate"
-                values="0,{wave_y + 3}; -200,{wave_y + 3}" dur="4.5s"
-                repeatCount="indefinite" additive="replace"/>
-            </path>
-            <rect x="0" y="{water_top + 6}" width="200" height="200" fill="url(#water)"/>
-          </g>
+          <path d="{wave}" fill="url(#water)" opacity="0.55"
+                transform="translate(0,{wave_y})">
+            <animateTransform attributeName="transform" type="translate"
+              values="-200,{wave_y}; 0,{wave_y}" dur="7s" repeatCount="indefinite"/>
+          </path>
+          <path d="{wave}" fill="url(#water)"
+                transform="translate(0,{wave_y + 3})">
+            <animateTransform attributeName="transform" type="translate"
+              values="0,{wave_y + 3}; -200,{wave_y + 3}" dur="4.5s"
+              repeatCount="indefinite"/>
+          </path>
+          <rect x="0" y="{water_top + 6}" width="200" height="200" fill="url(#water)"/>
         </g>
         <circle cx="100" cy="100" r="86" fill="none" stroke="#d7e5f2" stroke-width="2"/>
         <text x="100" y="86" text-anchor="middle"
               font-family="'Noto Sans JP',sans-serif" font-size="12"
               font-weight="700" fill="#51637a" letter-spacing="2">残り</text>
         <text x="100" y="118" text-anchor="middle"
-              font-family="'Noto Sans JP',sans-serif" font-size="27"
+              font-family="'Noto Sans JP',sans-serif" font-size="26"
               font-weight="900" fill="#0f2a43">{remain_label}</text>
         <text x="100" y="142" text-anchor="middle"
               font-family="'Noto Sans JP',sans-serif" font-size="12"
               font-weight="700" fill="#51637a">あと {pct_label}</text>
       </svg>
+    """
+    piggy_svg = """
+      <svg viewBox="0 0 120 108" width="104" height="94" role="img"
+           style="max-width:30vw;height:auto;">
+        <circle cx="60" cy="9" r="8" fill="#f6c453" stroke="#dda92e" stroke-width="2"/>
+        <text x="60" y="13.5" text-anchor="middle" font-size="9" font-weight="900"
+              fill="#8a6410" font-family="'Noto Sans JP',sans-serif">¥</text>
+        <path d="M22,58 q-8,-4 -4,-12" fill="none" stroke="#e58aa0" stroke-width="3"
+              stroke-linecap="round"/>
+        <ellipse cx="60" cy="64" rx="42" ry="30" fill="#f9c3d0" stroke="#e58aa0" stroke-width="2"/>
+        <path d="M34,40 q4,-10 12,-6 q-2,8 -6,10 z" fill="#f9c3d0" stroke="#e58aa0" stroke-width="2"/>
+        <rect x="47" y="33" width="26" height="5" rx="2.5" fill="#c96b84"/>
+        <ellipse cx="99" cy="62" rx="10" ry="9" fill="#fbd9e1" stroke="#e58aa0" stroke-width="2"/>
+        <circle cx="96" cy="62" r="1.8" fill="#c96b84"/>
+        <circle cx="102" cy="62" r="1.8" fill="#c96b84"/>
+        <circle cx="42" cy="56" r="3" fill="#0f2a43"/>
+        <rect x="34" y="90" width="8" height="9" rx="3" fill="#f9c3d0" stroke="#e58aa0" stroke-width="1.5"/>
+        <rect x="78" y="90" width="8" height="9" rx="3" fill="#f9c3d0" stroke="#e58aa0" stroke-width="1.5"/>
+      </svg>
+    """
+    return f"""
+    <div style="display:flex;align-items:center;justify-content:center;gap:2px;padding:4px 0 0 0;">
+      <div>{circle_svg}</div>
+      <div style="text-align:center;min-width:112px;">
+        <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:#c96b84;">貯金箱</div>
+        <div style="font-size:1.28rem;font-weight:900;color:#0f2a43;margin:1px 0 0 0;">{yen(piggy)}</div>
+        <div>{piggy_svg}</div>
+        <div style="font-size:.66rem;color:#7c8da6;line-height:1.5;">予算より使わなかった分が<br>ここに貯まります</div>
+      </div>
     </div>
     """
 
@@ -363,7 +449,8 @@ spent = int(df["amount"].sum()) if not df.empty else 0
 remain = budget - spent
 
 # 水位サークル + 予算/使った金額
-st.markdown(water_circle(budget, spent), unsafe_allow_html=True)
+piggy = piggy_total(df_all, today.strftime('%Y-%m'))
+st.markdown(visual_block(budget, spent, piggy), unsafe_allow_html=True)
 st.markdown(
     f"""
     <div class="cards">
@@ -377,6 +464,8 @@ st.markdown(
 )
 if budget > 0 and remain < 0:
     st.error(f"予算オーバー: {yen(-remain)} 超過しています")
+if month == today.strftime("%Y-%m") and budget > 0 and remain > 0:
+    st.caption(f"今月の残り {yen(remain)} は、月が終わったら貯金箱に入ります")
 
 with st.expander("予算を設定する"):
     new_budget = st.number_input(
@@ -474,6 +563,31 @@ def month_list(month: str):
     st.dataframe(show[["日付", "金額", "メモ"]], use_container_width=True,
                  hide_index=True)
 
+
+# 返済額 (くるき / あかり を横並び)
+st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
+repay_k = get_repayment(month, "くるき")
+repay_a = get_repayment(month, "あかり")
+st.markdown(
+    f"""
+    <div class="cards">
+      <div class="card"><div class="label">くるき</div>
+        <div class="value repay">{yen(repay_k)}</div></div>
+      <div class="card"><div class="label">あかり</div>
+        <div class="value repay">{yen(repay_a)}</div></div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+with st.expander("返済額を入力する"):
+    rk = st.number_input("くるき の返済額 (円)", min_value=0, step=100,
+                         value=repay_k, key=f"rk_{month}")
+    ra = st.number_input("あかり の返済額 (円)", min_value=0, step=100,
+                         value=repay_a, key=f"ra_{month}")
+    if st.button("返済額を保存", use_container_width=True):
+        set_repayment(month, "くるき", int(rk))
+        set_repayment(month, "あかり", int(ra))
+        st.rerun()
 
 month_list(month)
 
