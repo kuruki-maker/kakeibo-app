@@ -11,7 +11,6 @@
 - Secrets / 環境変数に DATABASE_URL (PostgreSQL) があればそちらを使う
 """
 
-import calendar as _calendar
 import os
 from datetime import date, datetime
 
@@ -48,9 +47,50 @@ st.markdown(
       .st-key-monthnav div.stButton > button {
         min-height: 2rem; height: 2rem; padding: 0; font-size: .85rem;
       }
-      .st-key-quickadd div.stButton > button {
-        min-height: 2.1rem; padding: 0 .1rem; font-size: .8rem; border-radius: 10px;
+      /* スマホでも横並びを維持する (Streamlitのカラムは狭幅で縦積みになるため) */
+      .st-key-monthnav [data-testid="stHorizontalBlock"],
+      .st-key-quickadd [data-testid="stHorizontalBlock"] {
+        flex-wrap: nowrap !important;
       }
+      .st-key-monthnav [data-testid="stColumn"],
+      .st-key-quickadd [data-testid="stColumn"] {
+        min-width: 0 !important;
+      }
+      .st-key-quickadd div.stButton > button {
+        min-height: 1.9rem; padding: 0 .05rem; font-size: .68rem;
+        border-radius: 10px; white-space: nowrap;
+      }
+      @media (max-width: 640px) {
+        .st-key-monthnav div.stButton > button {
+          min-height: 1.9rem; height: 1.9rem; font-size: .8rem;
+        }
+        .month-nav { font-size: 1.05rem !important; }
+        .card .value { font-size: 1.15rem; }
+        .mrow .mval { width: 5.2rem; font-size: .8rem; }
+      }
+      /* date_input カレンダーの曜日 (Su/Mo/...) を日本語に差し替える */
+      .rdp-weekday, th[role="columnheader"], div[role="columnheader"] {
+        color: transparent !important; position: relative;
+      }
+      .rdp-weekday::after, th[role="columnheader"]::after,
+      div[role="columnheader"]::after {
+        position: absolute; inset: 0; display: flex; align-items: center;
+        justify-content: center; font-size: .72rem; font-weight: 700; color: #51637a;
+      }
+      .rdp-weekday:nth-child(1)::after, th[role="columnheader"]:nth-child(1)::after,
+      div[role="columnheader"]:nth-child(1)::after { content: "日"; color: #d35450; }
+      .rdp-weekday:nth-child(2)::after, th[role="columnheader"]:nth-child(2)::after,
+      div[role="columnheader"]:nth-child(2)::after { content: "月"; }
+      .rdp-weekday:nth-child(3)::after, th[role="columnheader"]:nth-child(3)::after,
+      div[role="columnheader"]:nth-child(3)::after { content: "火"; }
+      .rdp-weekday:nth-child(4)::after, th[role="columnheader"]:nth-child(4)::after,
+      div[role="columnheader"]:nth-child(4)::after { content: "水"; }
+      .rdp-weekday:nth-child(5)::after, th[role="columnheader"]:nth-child(5)::after,
+      div[role="columnheader"]:nth-child(5)::after { content: "木"; }
+      .rdp-weekday:nth-child(6)::after, th[role="columnheader"]:nth-child(6)::after,
+      div[role="columnheader"]:nth-child(6)::after { content: "金"; }
+      .rdp-weekday:nth-child(7)::after, th[role="columnheader"]:nth-child(7)::after,
+      div[role="columnheader"]:nth-child(7)::after { content: "土"; color: #2f7fc4; }
       div[data-testid="stPopoverBody"] div.stButton > button {
         min-height: 2rem; padding: 0 .1rem; font-size: .85rem; border-radius: 8px;
       }
@@ -220,72 +260,6 @@ def shift_month(month: str, delta: int) -> str:
         m -= 12
         y += 1
     return f"{y:04d}-{m:02d}"
-
-
-WEEKDAYS_JP = "月火水木金土日"  # date.weekday(): 月=0
-
-
-def _set_date(state_key: str, d: date):
-    st.session_state[state_key] = d
-
-
-def _shift_view(view_key: str, delta: int):
-    st.session_state[view_key] = shift_month(st.session_state[view_key], delta)
-
-
-def japanese_date_picker(state_key: str, default: date) -> date:
-    """曜日が日本語のカレンダーをポップオーバーで表示する日付ピッカー。"""
-    if state_key not in st.session_state:
-        st.session_state[state_key] = default
-    sel: date = st.session_state[state_key]
-    view_key = state_key + "_view"
-    if view_key not in st.session_state:
-        st.session_state[view_key] = sel.strftime("%Y-%m")
-
-    label = f"{sel.year}年{sel.month}月{sel.day}日（{WEEKDAYS_JP[sel.weekday()]}）"
-    st.caption("日付")
-    with st.popover(label, use_container_width=True):
-        view = st.session_state[view_key]
-        vy, vm = map(int, view.split("-"))
-        c1, c2, c3 = st.columns([1, 3, 1])
-        with c1:
-            st.button("◀", key=view_key + "_prev", use_container_width=True,
-                      on_click=_shift_view, args=(view_key, -1))
-        with c2:
-            st.markdown(
-                f"<div style='text-align:center;font-weight:900;color:#0f2a43;"
-                f"padding-top:.35rem;'>{vy}年{vm}月</div>",
-                unsafe_allow_html=True,
-            )
-        with c3:
-            st.button("▶", key=view_key + "_next", use_container_width=True,
-                      on_click=_shift_view, args=(view_key, 1))
-        st.markdown(
-            "<div style='display:flex;text-align:center;font-size:.8rem;"
-            "font-weight:700;color:#51637a;margin:.3rem 0;'>"
-            "<div style='flex:1;color:#d35450;'>日</div><div style='flex:1;'>月</div>"
-            "<div style='flex:1;'>火</div><div style='flex:1;'>水</div>"
-            "<div style='flex:1;'>木</div><div style='flex:1;'>金</div>"
-            "<div style='flex:1;color:#2f7fc4;'>土</div></div>",
-            unsafe_allow_html=True,
-        )
-        weeks = _calendar.Calendar(firstweekday=6).monthdayscalendar(vy, vm)
-        for wi, week in enumerate(weeks):
-            cols = st.columns(7)
-            for di, dnum in enumerate(week):
-                with cols[di]:
-                    if dnum == 0:
-                        st.markdown("<div style='height:2rem;'></div>",
-                                    unsafe_allow_html=True)
-                    else:
-                        d = date(vy, vm, dnum)
-                        st.button(
-                            str(dnum), key=f"{state_key}_{view}_{dnum}",
-                            use_container_width=True,
-                            type="primary" if d == sel else "secondary",
-                            on_click=_set_date, args=(state_key, d),
-                        )
-    return st.session_state[state_key]
 
 
 # ---------------------------------------------------------------- 水位サークル
@@ -458,7 +432,7 @@ with st.container(key="quickadd"):
         with qcols[i]:
             st.button(label, key=f"quick_{val}", use_container_width=True,
                       on_click=_inc_amount, args=(val,))
-spent_on = japanese_date_picker("add_date", today)
+spent_on = st.date_input("日付", value=today, key="add_date")
 memo = st.text_input("メモ (任意)", placeholder="例: スーパー", key="add_memo")
 
 
@@ -518,9 +492,10 @@ if not df_month.empty:
             "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
             key=f"ea_{target_id}",
         )
-        e_date = japanese_date_picker(
-            f"ed_{target_id}",
-            datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
+        e_date = st.date_input(
+            "日付",
+            value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
+            key=f"ed_{target_id}",
         )
         e_memo = st.text_input("メモ (任意)", value=row["memo"],
                                key=f"em_{target_id}")
