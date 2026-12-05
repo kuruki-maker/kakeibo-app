@@ -211,6 +211,7 @@ piggy_uses = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("used_on", String(10), nullable=False),
     Column("amount", Integer, nullable=False),
+    Column("memo", String(200), nullable=False, default=""),
 )
 metadata.create_all(engine)
 
@@ -308,13 +309,21 @@ def total_piggy_used() -> int:
     return sum(int(r[0]) for r in row)
 
 
-def add_piggy_use(amount: int) -> None:
+def add_piggy_use(amount: int, memo: str = "") -> None:
     with engine.begin() as conn:
         conn.execute(
             piggy_uses.insert().values(
-                used_on=date.today().isoformat(), amount=int(amount)
+                used_on=date.today().isoformat(), amount=int(amount), memo=memo
             )
         )
+
+
+def load_piggy_uses(limit: int = 20):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(piggy_uses).order_by(piggy_uses.c.id.desc()).limit(limit)
+        ).mappings().all()
+    return [dict(r) for r in rows]
 
 
 def add_expense(spent_on: date, amount: int, memo: str):
@@ -422,6 +431,14 @@ def visual_block(budget: int, spent: int, piggy: int) -> str:
               font-weight="700" fill="#51637a">あと {pct_label}</text>
       </svg>
     """
+    return f"""
+    <div style="display:flex;align-items:center;justify-content:center;padding:4px 0 0 0;">
+      <div>{circle_svg}</div>
+    </div>
+    """
+
+def piggy_block(piggy: int) -> str:
+    """貯金箱のイラスト (タップで使える)。"""
     piggy_svg = """
       <svg viewBox="0 0 120 108" width="104" height="94" role="img"
            style="max-width:30vw;height:auto;">
@@ -442,13 +459,11 @@ def visual_block(budget: int, spent: int, piggy: int) -> str:
       </svg>
     """
     return f"""
-    <div style="display:flex;align-items:center;justify-content:center;gap:2px;padding:4px 0 0 0;">
-      <div>{circle_svg}</div>
-      <div style="text-align:center;min-width:112px;">
-        <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:#c96b84;">貯金箱</div>
-        <div style="font-size:1.28rem;font-weight:900;color:#0f2a43;margin:1px 0 0 0;">{yen(piggy)}</div>
-        <div>{piggy_svg}</div>
-      </div>
+    <div style="text-align:center;padding-top:26px;">
+      <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:#c96b84;">貯金箱</div>
+      <div style="font-size:1.28rem;font-weight:900;color:#0f2a43;margin:1px 0 0 0;">{yen(piggy)}</div>
+      <div>{piggy_svg}</div>
+      <div style="font-size:.66rem;color:#9db2c8;margin-top:2px;">タップで使えます</div>
     </div>
     """
 
@@ -500,7 +515,13 @@ def live_visual(month: str):
     budget_m = get_budget(month)
     spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
     piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
-    st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
+    vc, pc = st.columns([5, 4])
+    with vc:
+        st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
+    with pc:
+        with st.container(key="piggytap"):
+            st.markdown(piggy_block(piggy_m), unsafe_allow_html=True)
+            st.button("貯金箱を使う", key="piggy_tap", on_click=piggy_use_dialog)
     st.markdown(
         f"""
         <div class="cards">
@@ -522,22 +543,27 @@ def piggy_use_dialog():
     st.write(f"いまの貯金箱: **{yen(bal)}**")
     amt = st.number_input("使う金額", min_value=0, step=100, value=None,
                           key="piggy_use_amount")
+    memo = st.text_input("使い道", key="piggy_use_memo")
     if st.button("この金額を引く", type="primary", use_container_width=True):
         if not amt or amt <= 0:
             st.error("金額を入れてください")
         elif amt > bal:
             st.error(f"貯金箱の残高 ({yen(bal)}) を超えています")
         else:
-            add_piggy_use(int(amt))
+            add_piggy_use(int(amt), memo)
             st.rerun()
+    uses = load_piggy_uses()
+    if uses:
+        st.markdown("**使用記録**")
+        for u in uses:
+            line = f"- {u['used_on']} / {yen(int(u['amount']))}"
+            if u["memo"]:
+                line += f" / {u['memo']}"
+            st.markdown(line)
 
 
 with st.container(key="sec_visual"):
     live_visual(month)
-    piggy_now = piggy_total(df_all, today.strftime("%Y-%m"))
-    if st.button(f"🐷 貯金箱を使う（残高 {yen(piggy_now)}）",
-                 use_container_width=True, key="piggy_use_open"):
-        piggy_use_dialog()
 
     with st.expander("予算を設定する"):
         new_budget = st.number_input(
