@@ -64,7 +64,7 @@ st.markdown(
         .st-key-monthnav div.stButton > button {
           min-height: 1.9rem; height: 1.9rem; font-size: .8rem;
         }
-        .month-nav { font-size: 1.05rem !important; }
+        .month-nav { font-size: 1.5rem !important; }
         .card .value { font-size: 1.15rem; }
         .mrow .mval { width: 5.2rem; font-size: .8rem; }
       }
@@ -124,7 +124,7 @@ st.markdown(
       .st-key-sec_add { background: #eafaf1; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_repay { background: #fdf6e3; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_list { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
-      .st-key-sec_edit { background: #fdeeee; border-radius: 18px; padding: 12px 14px 6px 14px; }
+      .st-key-sec_edit { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_months { background: #e8f6f6; border-radius: 18px; padding: 12px 14px 10px 14px; }
       hr.sep {
         border: none; border-top: 3px solid #c9d8e6; border-radius: 2px;
@@ -446,7 +446,7 @@ with st.container(key="monthnav"):
     with nav_c:
         y, m = st.session_state["month"].split("-")
         st.markdown(
-            f"<div class='month-nav' style='font-size:1.2rem;padding-top:.15rem;'>"
+            f"<div class='month-nav' style='font-size:1.75rem;padding-top:0;'>"
             f"{y}年{int(m)}月</div>",
             unsafe_allow_html=True,
         )
