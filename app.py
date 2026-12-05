@@ -116,10 +116,14 @@ st.markdown(
       .card .value.spent { color: #d35450; }
       .section-title {
         font-size: .98rem; font-weight: 900; color: #0f2a43;
-        margin: 24px 0 10px 0; letter-spacing: .05em;
+        margin: 8px 0 10px 0; letter-spacing: .05em;
         border-left: 4px solid #2f7fc4; padding-left: 9px; line-height: 1.25;
       }
       .card .value.repay { color: #b7791f; }
+      hr.sep {
+        border: none; border-top: 3px solid #c9d8e6; border-radius: 2px;
+        margin: 14px 0 2px 0;
+      }
       .mrow { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
       .mrow .mlabel { width: 3.4rem; font-size: .85rem; font-weight: 700; color: #51637a; }
       .mrow .mbar-wrap { flex: 1; background: #eef3f8; border-radius: 999px; height: 12px; overflow: hidden; }
@@ -311,6 +315,10 @@ def yen(n: int) -> str:
     return f"¥{n:,}"
 
 
+def sep():
+    st.markdown("<hr class='sep'>", unsafe_allow_html=True)
+
+
 def shift_month(month: str, delta: int) -> str:
     y, m = map(int, month.split("-"))
     m += delta
@@ -477,7 +485,7 @@ with st.expander("予算を設定する"):
         st.rerun()
 
 # 支出を追加
-st.divider()
+sep()
 st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
 
 
@@ -530,7 +538,7 @@ def month_list(month: str):
     df_all = load_all()
     df = (df_all[df_all["spent_on"].str.startswith(month)]
           if not df_all.empty else df_all)
-    st.divider()
+    sep()
     st.markdown("<div class='section-title'>この月の支出</div>",
                 unsafe_allow_html=True)
     if df.empty:
@@ -544,7 +552,7 @@ def month_list(month: str):
 
 
 # 返済額 (くるき / あかり を横並び)
-st.divider()
+sep()
 st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
 repay_k = get_repayment(month, "くるき")
 repay_a = get_repayment(month, "あかり")
@@ -573,7 +581,6 @@ month_list(month)
 
 df_month = df
 if not df_month.empty:
-    st.divider()
     with st.expander("支出を編集・削除する"):
         labels = {
             int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
@@ -603,7 +610,7 @@ if not df_month.empty:
             st.rerun()
 
 # 直近6ヶ月 (常時表示・今月基準 / 一番下)
-st.divider()
+sep()
 st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
             unsafe_allow_html=True)
 months6 = [shift_month(today.strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
