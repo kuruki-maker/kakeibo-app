@@ -549,8 +549,8 @@ def month_list(month: str):
         return
     show = df.copy()
     show["spent_on"] = pd.to_datetime(show["spent_on"]).dt.strftime("%m/%d")
-    show = show.rename(columns={"spent_on": "日付", "amount": "金額", "memo": "メモ"})
-    st.dataframe(show[["日付", "金額", "メモ"]], use_container_width=True,
+    show = show.rename(columns={"spent_on": "日付", "amount": "金額", "memo": "使い道"})
+    st.dataframe(show[["日付", "金額", "使い道"]], use_container_width=True,
                  hide_index=True)
 
 
