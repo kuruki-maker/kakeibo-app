@@ -476,30 +476,8 @@ with st.expander("予算を設定する"):
         set_budget(month, int(new_budget))
         st.rerun()
 
-# 直近6ヶ月 (常時表示・今月基準)
-st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
-            unsafe_allow_html=True)
-months6 = [shift_month(today.strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
-totals = {}
-for mm in months6:
-    if not df_all.empty:
-        totals[mm] = int(df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum())
-    else:
-        totals[mm] = 0
-max_total = max(totals.values()) if totals else 0
-rows_html = []
-for mm in months6:
-    yy, mo = mm.split("-")
-    w = (totals[mm] / max_total * 100) if max_total > 0 else 0
-    cur = " current" if mm == today.strftime("%Y-%m") else ""
-    rows_html.append(
-        f"<div class='mrow'><div class='mlabel'>{int(mo)}月</div>"
-        f"<div class='mbar-wrap'><div class='mbar{cur}' style='width:{w:.1f}%'></div></div>"
-        f"<div class='mval'>{yen(totals[mm])}</div></div>"
-    )
-st.markdown("".join(rows_html), unsafe_allow_html=True)
-
 # 支出を追加
+st.divider()
 st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
 
 
@@ -552,6 +530,7 @@ def month_list(month: str):
     df_all = load_all()
     df = (df_all[df_all["spent_on"].str.startswith(month)]
           if not df_all.empty else df_all)
+    st.divider()
     st.markdown("<div class='section-title'>この月の支出</div>",
                 unsafe_allow_html=True)
     if df.empty:
@@ -565,6 +544,7 @@ def month_list(month: str):
 
 
 # 返済額 (くるき / あかり を横並び)
+st.divider()
 st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
 repay_k = get_repayment(month, "くるき")
 repay_a = get_repayment(month, "あかり")
@@ -593,6 +573,7 @@ month_list(month)
 
 df_month = df
 if not df_month.empty:
+    st.divider()
     with st.expander("支出を編集・削除する"):
         labels = {
             int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
@@ -620,3 +601,28 @@ if not df_month.empty:
         if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
             delete_expense(target_id)
             st.rerun()
+
+# 直近6ヶ月 (常時表示・今月基準 / 一番下)
+st.divider()
+st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
+            unsafe_allow_html=True)
+months6 = [shift_month(today.strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
+totals = {}
+for mm in months6:
+    if not df_all.empty:
+        totals[mm] = int(df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum())
+    else:
+        totals[mm] = 0
+max_total = max(totals.values()) if totals else 0
+rows_html = []
+for mm in months6:
+    yy, mo = mm.split("-")
+    w = (totals[mm] / max_total * 100) if max_total > 0 else 0
+    cur = " current" if mm == today.strftime("%Y-%m") else ""
+    rows_html.append(
+        f"<div class='mrow'><div class='mlabel'>{int(mo)}月</div>"
+        f"<div class='mbar-wrap'><div class='mbar{cur}' style='width:{w:.1f}%'></div></div>"
+        f"<div class='mval'>{yen(totals[mm])}</div></div>"
+    )
+st.markdown("".join(rows_html), unsafe_allow_html=True)
+
