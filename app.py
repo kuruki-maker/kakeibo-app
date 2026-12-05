@@ -124,7 +124,6 @@ st.markdown(
       .st-key-sec_add { background: #eafaf1; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_repay { background: #fdf6e3; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_list { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
-      .st-key-sec_edit { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_months { background: #e8f6f6; border-radius: 18px; padding: 12px 14px 10px 14px; }
       hr.sep {
         border: none; border-top: 3px solid #c9d8e6; border-radius: 2px;
@@ -424,7 +423,6 @@ def visual_block(budget: int, spent: int, piggy: int) -> str:
         <div style="font-size:.72rem;font-weight:700;letter-spacing:.1em;color:#c96b84;">貯金箱</div>
         <div style="font-size:1.28rem;font-weight:900;color:#0f2a43;margin:1px 0 0 0;">{yen(piggy)}</div>
         <div>{piggy_svg}</div>
-        <div style="font-size:.66rem;color:#7c8da6;line-height:1.5;">予算より使わなかった分が<br>ここに貯まります</div>
       </div>
     </div>
     """
@@ -479,8 +477,6 @@ with st.container(key="sec_visual"):
     )
     if budget > 0 and remain < 0:
         st.error(f"予算オーバー: {yen(-remain)} 超過しています")
-    if month == today.strftime("%Y-%m") and budget > 0 and remain > 0:
-        st.caption(f"今月の残り {yen(remain)} は、月が終わったら貯金箱に入ります")
 
     with st.expander("予算を設定する"):
         new_budget = st.number_input(
@@ -586,36 +582,35 @@ with st.container(key="sec_repay"):
 with st.container(key="sec_list"):
     month_list(month)
 
-with st.container(key="sec_edit"):
-    df_month = df
-    if not df_month.empty:
-        with st.expander("支出を編集・削除する"):
-            labels = {
-                int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
-                           + (f" / {r.memo}" if r.memo else "")
-                for r in df_month.itertuples()
-            }
-            target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
-                                     format_func=lambda i: labels[i])
-            row = df_month.loc[df_month["id"] == target_id].iloc[0]
-            e_amount = st.number_input(
-                "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
-                key=f"ea_{target_id}",
-            )
-            e_date = st.date_input(
-                "日付",
-                value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
-                key=f"ed_{target_id}",
-            )
-            e_memo = st.text_input("メモ (任意)", value=row["memo"],
-                                   key=f"em_{target_id}")
-            if st.button("変更を保存", use_container_width=True, key="edit_save"):
-                if e_amount and e_amount > 0:
-                    update_expense(target_id, e_date, int(e_amount), e_memo)
-                    st.rerun()
-            if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
-                delete_expense(target_id)
+df_month = df
+if not df_month.empty:
+    with st.expander("支出を編集・削除する"):
+        labels = {
+            int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
+                       + (f" / {r.memo}" if r.memo else "")
+            for r in df_month.itertuples()
+        }
+        target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
+                                 format_func=lambda i: labels[i])
+        row = df_month.loc[df_month["id"] == target_id].iloc[0]
+        e_amount = st.number_input(
+            "金額 (円)", min_value=1, step=100, value=int(row["amount"]),
+            key=f"ea_{target_id}",
+        )
+        e_date = st.date_input(
+            "日付",
+            value=datetime.strptime(row["spent_on"], "%Y-%m-%d").date(),
+            key=f"ed_{target_id}",
+        )
+        e_memo = st.text_input("メモ (任意)", value=row["memo"],
+                               key=f"em_{target_id}")
+        if st.button("変更を保存", use_container_width=True, key="edit_save"):
+            if e_amount and e_amount > 0:
+                update_expense(target_id, e_date, int(e_amount), e_memo)
                 st.rerun()
+        if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
+            delete_expense(target_id)
+            st.rerun()
 
 
 with st.container(key="sec_months"):
