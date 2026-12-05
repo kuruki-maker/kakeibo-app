@@ -219,12 +219,15 @@ def load_all() -> pd.DataFrame:
     return df
 
 
+DEFAULT_BUDGET = 50000
+
+
 def get_budget(month: str) -> int:
     with engine.connect() as conn:
         row = conn.execute(
             select(budgets.c.amount).where(budgets.c.month == month)
         ).first()
-    return int(row[0]) if row else 0
+    return int(row[0]) if row else DEFAULT_BUDGET
 
 
 def set_budget(month: str, amount: int) -> None:
@@ -481,7 +484,7 @@ with st.container(key="sec_visual"):
     with st.expander("予算を設定する"):
         new_budget = st.number_input(
             "この月の予算 (円)", min_value=0, step=1000,
-            value=budget if budget else 100000, key=f"budget_input_{month}",
+            value=budget if budget else 50000, key=f"budget_input_{month}",
         )
         if st.button("保存する", use_container_width=True):
             set_budget(month, int(new_budget))
