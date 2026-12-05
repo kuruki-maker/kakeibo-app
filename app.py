@@ -463,23 +463,33 @@ budget = get_budget(month)
 spent = int(df["amount"].sum()) if not df.empty else 0
 remain = budget - spent
 
-# 水位サークル + 予算/使った金額
-with st.container(key="sec_visual"):
-    piggy = piggy_total(df_all, today.strftime('%Y-%m'))
-    st.markdown(visual_block(budget, spent, piggy), unsafe_allow_html=True)
+# 水位サークル + 予算/使った金額 (5秒ごとに自動更新)
+@st.fragment(run_every="5s")
+def live_visual(month: str):
+    df_all_m = load_all()
+    df_m = (df_all_m[df_all_m["spent_on"].str.startswith(month)]
+            if not df_all_m.empty else df_all_m)
+    budget_m = get_budget(month)
+    spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
+    piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
+    st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
     st.markdown(
         f"""
         <div class="cards">
           <div class="card"><div class="label">予算</div>
-            <div class="value">{yen(budget) if budget else '—'}</div></div>
+            <div class="value">{yen(budget_m) if budget_m else '—'}</div></div>
           <div class="card"><div class="label">使った金額</div>
-            <div class="value spent">{yen(spent)}</div></div>
+            <div class="value spent">{yen(spent_m)}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    if budget > 0 and remain < 0:
-        st.error(f"予算オーバー: {yen(-remain)} 超過しています")
+    if budget_m > 0 and budget_m - spent_m < 0:
+        st.error(f"予算オーバー: {yen(spent_m - budget_m)} 超過しています")
+
+
+with st.container(key="sec_visual"):
+    live_visual(month)
 
     with st.expander("予算を設定する"):
         new_budget = st.number_input(
@@ -539,8 +549,8 @@ with st.container(key="sec_add"):
         st.toast("追加しました")
 
 
-# 今月の一覧 + 編集・削除 (10秒ごとに自動更新)
-@st.fragment(run_every="10s")
+# 今月の一覧 + 編集・削除 (5秒ごとに自動更新)
+@st.fragment(run_every="5s")
 def month_list(month: str):
     df_all = load_all()
     df = (df_all[df_all["spent_on"].str.startswith(month)]
@@ -557,21 +567,28 @@ def month_list(month: str):
                  hide_index=True)
 
 
-with st.container(key="sec_repay"):
-    st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
-    repay_k = get_repayment(month, "くるき")
-    repay_a = get_repayment(month, "あかり")
+@st.fragment(run_every="5s")
+def live_repay(month: str):
+    rk_v = get_repayment(month, "くるき")
+    ra_v = get_repayment(month, "あかり")
     st.markdown(
         f"""
         <div class="cards">
           <div class="card"><div class="label">くるき</div>
-            <div class="value repay">{yen(repay_k)}</div></div>
+            <div class="value repay">{yen(rk_v)}</div></div>
           <div class="card"><div class="label">あかり</div>
-            <div class="value repay">{yen(repay_a)}</div></div>
+            <div class="value repay">{yen(ra_v)}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
+
+
+with st.container(key="sec_repay"):
+    st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
+    repay_k = get_repayment(month, "くるき")
+    repay_a = get_repayment(month, "あかり")
+    live_repay(month)
     with st.expander("返済額を入力する"):
         rk = st.number_input("くるき の返済額 (円)", min_value=0, step=100,
                              value=repay_k, key=f"rk_{month}")
@@ -616,14 +633,14 @@ with st.container(key="sec_list"):
                 st.rerun()
 
 
-with st.container(key="sec_months"):
-    st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
-                unsafe_allow_html=True)
-    months6 = [shift_month(today.strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
+@st.fragment(run_every="5s")
+def live_months():
+    df_all_m = load_all()
+    months6 = [shift_month(date.today().strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
     totals = {}
     for mm in months6:
-        if not df_all.empty:
-            totals[mm] = int(df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum())
+        if not df_all_m.empty:
+            totals[mm] = int(df_all_m.loc[df_all_m["spent_on"].str.startswith(mm), "amount"].sum())
         else:
             totals[mm] = 0
     max_total = max(totals.values()) if totals else 0
@@ -631,7 +648,7 @@ with st.container(key="sec_months"):
     for mm in months6:
         yy, mo = mm.split("-")
         w = (totals[mm] / max_total * 100) if max_total > 0 else 0
-        cur = " current" if mm == today.strftime("%Y-%m") else ""
+        cur = " current" if mm == date.today().strftime("%Y-%m") else ""
         rows_html.append(
             f"<div class='mrow'><div class='mlabel'>{int(mo)}月</div>"
             f"<div class='mbar-wrap'><div class='mbar{cur}' style='width:{w:.1f}%'></div></div>"
@@ -639,3 +656,8 @@ with st.container(key="sec_months"):
         )
     st.markdown("".join(rows_html), unsafe_allow_html=True)
 
+
+with st.container(key="sec_months"):
+    st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
+                unsafe_allow_html=True)
+    live_months()
