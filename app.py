@@ -438,6 +438,12 @@ if "month" not in st.session_state:
 
 st.markdown("<h1 class='app-title'>ふたり家計簿</h1>", unsafe_allow_html=True)
 
+DB_IS_POSTGRES = engine.url.drivername.startswith("postgresql")
+if DB_IS_POSTGRES:
+    st.caption("💾 データベースに保存されています（再起動しても消えません）")
+else:
+    st.warning("⚠️ いまは一時保存モードです。アプリが再起動するとデータが消えてしまいます")
+
 with st.container(key="monthnav"):
     nav_l, nav_c, nav_r = st.columns([1, 4, 1])
     with nav_l:
