@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Noto Sans JP', -apple-system, sans-serif; background: transparent; }
+  .label { font-size: .82rem; font-weight: 600; color: #33475e; margin-bottom: 4px; }
+  #display {
+    width: 100%; font-size: 1.15rem; font-weight: 700; color: #0f2a43;
+    padding: 9px 12px; border: 1px solid #d7e0ea; border-radius: 10px;
+    background: #fff; text-align: left; outline: none;
+  }
+  #display:focus { border-color: #2f7fc4; box-shadow: 0 0 0 2px rgba(47,127,196,.18); }
+  .row { display: flex; gap: 6px; margin-top: 8px; }
+  .row button {
+    flex: 1; padding: 8px 0; font-size: .8rem; font-weight: 700; color: #17507e;
+    background: #eef5fb; border: 1px solid #cfe1f0; border-radius: 10px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none;
+  }
+  .row button:active { background: #d9ebfa; }
+  #clear { flex: .62; color: #8a97a5; background: #f4f7fa; border-color: #e0e7ee; }
+</style>
+</head>
+<body>
+  <div class="label">金額</div>
+  <input id="display" type="text" inputmode="numeric" autocomplete="off" placeholder="">
+  <div class="row">
+    <button type="button" data-add="1">+1円</button>
+    <button type="button" data-add="10">+10円</button>
+    <button type="button" data-add="100">+100円</button>
+    <button type="button" data-add="1000">+1,000円</button>
+    <button type="button" data-add="10000">+1万円</button>
+    <button type="button" id="clear">消す</button>
+  </div>
+<script>
+  var value = 0;
+  var ready = false;
+  var display = document.getElementById("display");
+
+  function fmt(n) { return n ? n.toLocaleString("ja-JP") : ""; }
+  function render() { display.value = fmt(value); }
+  function send() {
+    window.parent.postMessage(
+      { type: "streamlit:setComponentValue", value: value, dataType: "json" },
+      "*"
+    );
+  }
+  function bump(add) {
+    value = Math.max(0, (value || 0) + add);
+    render();
+    send();
+  }
+  document.querySelectorAll("[data-add]").forEach(function (b) {
+    b.addEventListener("click", function () { bump(parseInt(b.dataset.add, 10)); });
+  });
+  document.getElementById("clear").addEventListener("click", function () {
+    value = 0; render(); send();
+  });
+  display.addEventListener("input", function () {
+    var digits = display.value.replace(/[^0-9]/g, "");
+    value = digits ? parseInt(digits, 10) : 0;
+    send();
+  });
+  display.addEventListener("blur", render);
+
+  window.addEventListener("message", function (event) {
+    var data = event.data;
+    if (!data || data.type !== "streamlit:render") return;
+    if (!ready) {
+      var v = data.args && typeof data.args.value === "number" ? data.args.value : 0;
+      value = v;
+      render();
+      ready = true;
+    }
+    window.parent.postMessage({ type: "streamlit:setFrameHeight", height: 118 }, "*");
+  });
+  window.parent.postMessage({ type: "streamlit:componentReady", apiVersion: 1 }, "*");
+</script>
+</body>
+</html>
