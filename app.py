@@ -22,6 +22,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
     create_engine,
     select,
 )
@@ -216,6 +217,13 @@ piggy_uses = Table(
     Column("amount", Integer, nullable=False),
     Column("memo", String(200), nullable=False, default=""),
 )
+backups_tbl = Table(
+    "backups",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("created_at", String(30), nullable=False),
+    Column("payload", Text, nullable=False),
+)
 metadata.create_all(engine)
 
 # 旧スキーマ移行: piggy_uses に memo 列が無ければ追加する
@@ -229,6 +237,40 @@ try:
             ))
 except Exception:
     pass
+
+
+def build_backup_payload() -> str:
+    import json as _json
+    from datetime import datetime as _dt
+    with engine.connect() as conn:
+        data = {}
+        for _name, _tbl in (("expenses", expenses), ("budgets", budgets),
+                            ("repayments", repayments),
+                            ("piggy_uses", piggy_uses)):
+            _rows = conn.execute(select(_tbl)).mappings().all()
+            data[_name] = [dict(r) for r in _rows]
+    return _json.dumps(
+        {"backed_up_at": _dt.now().isoformat(timespec="seconds"),
+         "tables": data},
+        ensure_ascii=False)
+
+
+def maybe_snapshot() -> None:
+    try:
+        from datetime import datetime as _dt, timedelta as _td
+        from sqlalchemy import func as _func
+        with engine.connect() as conn:
+            last = conn.execute(
+                select(_func.max(backups_tbl.c.created_at))).scalar()
+        if last and _dt.fromisoformat(last) > _dt.now() - _td(hours=20):
+            return
+        payload = build_backup_payload()
+        with engine.begin() as conn:
+            conn.execute(backups_tbl.insert().values(
+                created_at=_dt.now().isoformat(timespec="seconds"),
+                payload=payload))
+    except Exception:
+        pass
 
 
 def _load_all_db() -> pd.DataFrame:
@@ -613,6 +655,8 @@ def piggy_use_dialog():
             st.markdown(line)
 
 
+maybe_snapshot()
+
 with st.container(key="sec_visual"):
     live_visual(month)
 
@@ -858,3 +902,10 @@ with st.container(key="sec_months"):
     st.markdown("<div class='section-title'>月ごとの支出（直近6ヶ月）</div>",
                 unsafe_allow_html=True)
     live_months()
+
+
+with st.expander("バックアップ用データ表示（ミューズの保存用）"):
+    if st.button("データを表示する", key="show_backup"):
+        st.session_state["show_backup"] = True
+    if st.session_state.get("show_backup"):
+        st.code(build_backup_payload(), language="json")
