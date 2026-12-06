@@ -808,9 +808,26 @@ with st.container(key="sec_list"):
                 if e_amount and e_amount > 0:
                     update_expense(target_id, e_date, int(e_amount), e_memo)
                     st.rerun()
-            if st.button("この支出を削除", use_container_width=True, key="edit_delete"):
-                delete_expense(target_id)
-                st.rerun()
+            pending_del = st.session_state.get("pending_del")
+            if pending_del == int(target_id):
+                st.warning(f"この支出 ({labels[int(target_id)]}) を本当に削除しますか？")
+                dc1, dc2 = st.columns(2)
+                with dc1:
+                    if st.button("削除する", use_container_width=True,
+                                 key="edit_delete_confirm"):
+                        delete_expense(target_id)
+                        st.session_state["pending_del"] = None
+                        st.rerun()
+                with dc2:
+                    if st.button("やめる", use_container_width=True,
+                                 key="edit_delete_cancel"):
+                        st.session_state["pending_del"] = None
+                        st.rerun()
+            else:
+                if st.button("この支出を削除", use_container_width=True,
+                             key="edit_delete"):
+                    st.session_state["pending_del"] = int(target_id)
+                    st.rerun()
 
 
 @st.fragment(run_every="5s")
