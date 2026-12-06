@@ -276,7 +276,8 @@ def set_budget(month: str, amount: int) -> None:
             )
         else:
             conn.execute(budgets.insert().values(month=month, amount=amount))
-    st.cache_data.clear()
+    get_budget.clear()
+    _budget_rows.clear()
 
 
 @st.cache_data(ttl=4, show_spinner=False)
@@ -309,7 +310,7 @@ def set_repayment(month: str, person: str, amount: int) -> None:
                     month=month, person=person, amount=int(amount)
                 )
             )
-    st.cache_data.clear()
+    get_repayment.clear()
 
 
 def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
@@ -353,7 +354,8 @@ def add_piggy_use(amount: int, memo: str = "") -> None:
                 used_on=date.today().isoformat(), amount=int(amount), memo=memo
             )
         )
-    st.cache_data.clear()
+    total_piggy_used.clear()
+    load_piggy_uses.clear()
 
 
 @st.cache_data(ttl=4, show_spinner=False)
@@ -376,7 +378,7 @@ def add_expense(spent_on: date, amount: int, memo: str):
                 category="", payer="", memo=memo.strip(),
             )
         )
-    st.cache_data.clear()
+    _load_all_cached.clear()
 
 
 def update_expense(eid: int, spent_on: date, amount: int, memo: str):
@@ -386,13 +388,13 @@ def update_expense(eid: int, spent_on: date, amount: int, memo: str):
                 spent_on=spent_on.isoformat(), amount=int(amount), memo=memo.strip(),
             )
         )
-    st.cache_data.clear()
+    _load_all_cached.clear()
 
 
 def delete_expense(eid: int):
     with engine.begin() as conn:
         conn.execute(expenses.delete().where(expenses.c.id == eid))
-    st.cache_data.clear()
+    _load_all_cached.clear()
 
 
 def yen(n: int) -> str:
@@ -624,14 +626,13 @@ with st.container(key="sec_visual"):
             st.rerun()
 
 
-with st.container(key="sec_add"):
+@st.fragment
+def add_section():
     st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
-
 
     def _inc_amount(value: int):
         cur = st.session_state.get("add_amount") or 0
         st.session_state["add_amount"] = int(cur) + value
-
 
     if "add_amount" not in st.session_state:
         st.session_state["add_amount"] = None
@@ -646,9 +647,8 @@ with st.container(key="sec_add"):
             with qcols[i]:
                 st.button(label, key=f"quick_{val}", use_container_width=True,
                           on_click=_inc_amount, args=(val,))
-    spent_on = st.date_input("日付", value=today, key="add_date")
+    spent_on = st.date_input("日付", value=date.today(), key="add_date")
     memo = st.text_input("使い道", key="add_memo")
-
 
     def _submit_add():
         amt = st.session_state.get("add_amount")
@@ -663,13 +663,17 @@ with st.container(key="sec_add"):
         st.session_state["add_error"] = False
         st.session_state["add_done"] = True
 
-
     st.button("追加する", type="primary", use_container_width=True,
               key="add_submit", on_click=_submit_add)
     if st.session_state.pop("add_error", False):
         st.error("金額を入れてください")
     if st.session_state.pop("add_done", False):
         st.toast("追加しました")
+        st.rerun(scope="app")
+
+
+with st.container(key="sec_add"):
+    add_section()
 
 
 # 今月の一覧 + 編集・削除 (5秒ごとに自動更新)
