@@ -626,12 +626,67 @@ with st.container(key="sec_visual"):
             st.rerun()
 
 
-import streamlit.components.v1 as _components
+_AMT_HTML = """
+<div class="amt-label">金額</div>
+<input id="display" type="text" inputmode="numeric" autocomplete="off">
+<div class="amt-row">
+  <button type="button" data-add="1">+1円</button>
+  <button type="button" data-add="10">+10円</button>
+  <button type="button" data-add="100">+100円</button>
+  <button type="button" data-add="1000">+1,000円</button>
+  <button type="button" data-add="10000">+1万円</button>
+  <button type="button" id="clear">消す</button>
+</div>
+"""
 
-_amount_input = _components.declare_component(
-    "amount_input",
-    path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                      "amount_component"),
+_AMT_CSS = """
+.amt-label { font-size: .82rem; font-weight: 600; color: #33475e; margin-bottom: 4px;
+  font-family: 'Noto Sans JP', -apple-system, sans-serif; }
+#display { width: 100%; box-sizing: border-box; font-size: 1.15rem; font-weight: 700;
+  color: #0f2a43; padding: 9px 12px; border: 1px solid #d7e0ea; border-radius: 10px;
+  background: #fff; outline: none; font-family: 'Noto Sans JP', -apple-system, sans-serif; }
+#display:focus { border-color: #2f7fc4; box-shadow: 0 0 0 2px rgba(47,127,196,.18); }
+.amt-row { display: flex; gap: 6px; margin-top: 8px; }
+.amt-row button { flex: 1; padding: 8px 0; font-size: .8rem; font-weight: 700; color: #17507e;
+  background: #eef5fb; border: 1px solid #cfe1f0; border-radius: 10px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none;
+  font-family: 'Noto Sans JP', -apple-system, sans-serif; }
+.amt-row button:active { background: #d9ebfa; }
+.amt-row #clear { flex: .62; color: #8a97a5; background: #f4f7fa; border-color: #e0e7ee; }
+"""
+
+_AMT_JS = """
+export default function(component) {
+  const { setStateValue, parentElement, data } = component;
+  if (parentElement.__amtInit) return;
+  parentElement.__amtInit = true;
+  let value = (data && typeof data.value === 'number') ? data.value : 0;
+  const display = parentElement.querySelector('#display');
+  const fmt = (n) => n ? n.toLocaleString('ja-JP') : '';
+  const render = () => { display.value = fmt(value); };
+  const send = () => setStateValue('value', value);
+  render();
+  parentElement.querySelectorAll('[data-add]').forEach((b) => {
+    b.addEventListener('click', () => {
+      value = Math.max(0, value + parseInt(b.dataset.add, 10));
+      render();
+      send();
+    });
+  });
+  parentElement.querySelector('#clear').addEventListener('click', () => {
+    value = 0; render(); send();
+  });
+  display.addEventListener('input', () => {
+    const d = display.value.replace(/[^0-9]/g, '');
+    value = d ? parseInt(d, 10) : 0;
+    send();
+  });
+  display.addEventListener('blur', render);
+}
+"""
+
+_amount_input = st.components.v2.component(
+    "amount_input", html=_AMT_HTML, css=_AMT_CSS, js=_AMT_JS
 )
 
 
@@ -641,13 +696,15 @@ def add_section():
 
     epoch = st.session_state.get("amt_epoch", 0)
     amt_key = f"amt_{epoch}"
-    _amount_input(value=0, key=amt_key, default=0)
+    _amount_input(data={"value": 0}, default={"value": 0}, key=amt_key,
+                  on_value_change=lambda: None)
     spent_on = st.date_input("日付", value=date.today(), key="add_date")
     memo = st.text_input("使い道", key="add_memo")
 
     def _submit_add():
         epoch_now = st.session_state.get("amt_epoch", 0)
-        amt = st.session_state.get(f"amt_{epoch_now}")
+        _state = st.session_state.get(f"amt_{epoch_now}") or {}
+        amt = _state.get("value") if isinstance(_state, dict) else _state
         if not amt or amt <= 0:
             st.session_state["add_error"] = True
             return
