@@ -626,39 +626,35 @@ with st.container(key="sec_visual"):
             st.rerun()
 
 
+import streamlit.components.v1 as _components
+
+_amount_input = _components.declare_component(
+    "amount_input",
+    path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                      "amount_component"),
+)
+
+
 @st.fragment
 def add_section():
     st.markdown("<div class='section-title'>支出を追加</div>", unsafe_allow_html=True)
 
-    def _inc_amount(value: int):
-        cur = st.session_state.get("add_amount") or 0
-        st.session_state["add_amount"] = int(cur) + value
-
-    if "add_amount" not in st.session_state:
-        st.session_state["add_amount"] = None
-    amount = st.number_input("金額", min_value=0, step=100, value=None,
-                             key="add_amount")
-    with st.container(key="quickadd"):
-        qcols = st.columns(5)
-        for i, (label, val) in enumerate(
-            [("+1円", 1), ("+10円", 10), ("+100円", 100),
-             ("+1,000円", 1000), ("+1万円", 10000)]
-        ):
-            with qcols[i]:
-                st.button(label, key=f"quick_{val}", use_container_width=True,
-                          on_click=_inc_amount, args=(val,))
+    epoch = st.session_state.get("amt_epoch", 0)
+    amt_key = f"amt_{epoch}"
+    _amount_input(value=0, key=amt_key, default=0)
     spent_on = st.date_input("日付", value=date.today(), key="add_date")
     memo = st.text_input("使い道", key="add_memo")
 
     def _submit_add():
-        amt = st.session_state.get("add_amount")
+        epoch_now = st.session_state.get("amt_epoch", 0)
+        amt = st.session_state.get(f"amt_{epoch_now}")
         if not amt or amt <= 0:
             st.session_state["add_error"] = True
             return
         d = st.session_state.get("add_date", date.today())
         add_expense(d, int(amt), st.session_state.get("add_memo", ""))
         st.session_state["month"] = d.strftime("%Y-%m")
-        st.session_state["add_amount"] = None
+        st.session_state["amt_epoch"] = epoch_now + 1
         st.session_state["add_memo"] = ""
         st.session_state["add_error"] = False
         st.session_state["add_done"] = True
