@@ -905,7 +905,7 @@ with st.container(key="sec_months"):
 
 
 with st.expander("バックアップ用データ表示（ミューズの保存用）"):
-    if st.button("データを表示する", key="show_backup"):
-        st.session_state["show_backup"] = True
-    if st.session_state.get("show_backup"):
+    if st.button("データを表示する", key="btn_show_backup"):
+        st.session_state["backup_shown"] = True
+    if st.session_state.get("backup_shown"):
         st.code(build_backup_payload(), language="json")
