@@ -634,7 +634,7 @@ spent = int(df["amount"].sum()) if not df.empty else 0
 remain = budget - spent
 
 # 水位サークル + 予算/使った金額 (5秒ごとに自動更新)
-@st.fragment(run_every="30s")
+@st.fragment(run_every="60s")
 def live_visual(month: str):
     df_all_m = load_all()
     df_m = (df_all_m[df_all_m["spent_on"].str.startswith(month)]
@@ -778,6 +778,37 @@ _amount_input = st.components.v2.component(
     "amount_input", html=_AMT_HTML, css=_AMT_CSS, js=_AMT_JS
 )
 
+_CD_HTML = """<div id="cd">60</div>"""
+
+_CD_CSS = """
+#cd { position: fixed; top: 3px; left: 6px; font-size: 10px; line-height: 1;
+  color: rgba(110, 128, 145, .8); font-family: monospace; z-index: 999999;
+  pointer-events: none; }
+"""
+
+_CD_JS = """
+export default function(component) {
+  const { parentElement } = component;
+  if (parentElement.__cdInit) return;
+  parentElement.__cdInit = true;
+  const el = parentElement.querySelector('#cd');
+  const DURATION = 60000;
+  const start = Date.now();
+  const tick = () => {
+    const elapsed = (Date.now() - start) % DURATION;
+    el.textContent = Math.ceil((DURATION - elapsed) / 1000);
+  };
+  tick();
+  setInterval(tick, 250);
+}
+"""
+
+_countdown = st.components.v2.component(
+    "sync_countdown", html=_CD_HTML, css=_CD_CSS, js=_CD_JS,
+    isolate_styles=False,
+)
+_countdown()
+
 
 @st.fragment
 def add_section():
@@ -819,7 +850,7 @@ with st.container(key="sec_add"):
 
 
 # 今月の一覧 + 編集・削除 (5秒ごとに自動更新)
-@st.fragment(run_every="30s")
+@st.fragment(run_every="60s")
 def month_list(month: str):
     df_all = load_all()
     df = (df_all[df_all["spent_on"].str.startswith(month)]
@@ -836,7 +867,7 @@ def month_list(month: str):
                  hide_index=True)
 
 
-@st.fragment(run_every="30s")
+@st.fragment(run_every="60s")
 def live_repay(month: str):
     rk_v = repayment_total(month, "くるき")
     ra_v = repayment_total(month, "あかり")
@@ -966,7 +997,7 @@ with st.container(key="sec_list"):
                     st.rerun()
 
 
-@st.fragment(run_every="30s")
+@st.fragment(run_every="60s")
 def live_months():
     df_all_m = load_all()
     months6 = [shift_month(date.today().strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
