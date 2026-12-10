@@ -610,7 +610,7 @@ def visual_block(budget: int, spent: int, piggy: int, planned: int = 0) -> str:
               font-weight="700" fill="#51637a">あと {pct_label}</text>
         <text x="100" y="164" text-anchor="middle"
               font-family="'Noto Sans JP',sans-serif" font-size="13"
-              font-weight="700" fill="#51637a">{f"（{yen(remain - planned)}）" if budget > 0 else ""}</text>
+              font-weight="700" fill="#51637a">{f"（実質：{yen(remain - planned)}）" if budget > 0 else ""}</text>
       </svg>
     """
     piggy_svg = """
