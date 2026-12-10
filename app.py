@@ -854,39 +854,36 @@ def live_repay(month: str):
 
 
 @st.dialog("返済の内訳")
-def repay_detail_dialog(person: str, target_month: str):
-    st.write(f"{person} ・ {target_month}")
-    entries = load_repayment_entries(target_month, person)
-    if entries:
-        for e in entries:
-            c1, c2 = st.columns([4, 1])
-            with c1:
-                line = f"{e['paid_on']} / {yen(int(e['amount']))}"
-                if e["memo"]:
-                    line += f" / {e['memo']}"
-                st.write(line)
-            with c2:
-                if st.button("削除", key=f"rdel_{e['id']}"):
-                    delete_repayment_entry(int(e["id"]))
-                    st.rerun()
-    else:
-        st.info("この月の返済記録はまだありません")
-    legacy = get_repayment(target_month, person)
-    if legacy:
-        st.caption(f"旧形式の合計入力分: {yen(legacy)}")
-    st.write(f"合計: {yen(repayment_total(target_month, person))}")
+def repay_detail_dialog(target_month: str):
+    st.write(f"{target_month} の返済記録")
+    for person in ("くるき", "あかり"):
+        st.markdown(f"**{person}**")
+        entries = load_repayment_entries(target_month, person)
+        if entries:
+            for e in entries:
+                c1, c2 = st.columns([4, 1])
+                with c1:
+                    line = f"{e['paid_on']} / {yen(int(e['amount']))}"
+                    if e["memo"]:
+                        line += f" / {e['memo']}"
+                    st.write(line)
+                with c2:
+                    if st.button("削除", key=f"rdel_{e['id']}"):
+                        delete_repayment_entry(int(e["id"]))
+                        st.rerun()
+        else:
+            st.caption("記録はまだありません")
+        legacy = get_repayment(target_month, person)
+        if legacy:
+            st.caption(f"旧形式の合計入力分: {yen(legacy)}")
+        st.write(f"{person} 合計: {yen(repayment_total(target_month, person))}")
 
 
 with st.container(key="sec_repay"):
     st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
     live_repay(month)
-    dcol1, dcol2 = st.columns(2)
-    with dcol1:
-        if st.button("詳細", key="repay_detail_k", use_container_width=True):
-            repay_detail_dialog("くるき", month)
-    with dcol2:
-        if st.button("詳細", key="repay_detail_a", use_container_width=True):
-            repay_detail_dialog("あかり", month)
+    if st.button("詳細", key="repay_detail", use_container_width=True):
+        repay_detail_dialog(month)
     with st.expander("返済を記録する"):
         st.radio("返済した人", ["くるき", "あかり"], horizontal=True,
                  key="repay_person")
