@@ -217,6 +217,16 @@ piggy_uses = Table(
     Column("amount", Integer, nullable=False),
     Column("memo", String(200), nullable=False, default=""),
 )
+repayment_entries = Table(
+    "repayment_entries",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("month", String(7), nullable=False),
+    Column("person", String(50), nullable=False),
+    Column("paid_on", String(10), nullable=False),
+    Column("amount", Integer, nullable=False),
+    Column("memo", String(200), nullable=False, default=""),
+)
 backups_tbl = Table(
     "backups",
     metadata,
@@ -246,6 +256,7 @@ def build_backup_payload() -> str:
         data = {}
         for _name, _tbl in (("expenses", expenses), ("budgets", budgets),
                             ("repayments", repayments),
+                            ("repayment_entries", repayment_entries),
                             ("piggy_uses", piggy_uses)):
             _rows = conn.execute(select(_tbl)).mappings().all()
             data[_name] = [dict(r) for r in _rows]
@@ -353,6 +364,40 @@ def set_repayment(month: str, person: str, amount: int) -> None:
                 )
             )
     get_repayment.clear()
+
+
+@st.cache_data(ttl=4, show_spinner=False)
+def load_repayment_entries(month: str, person: str):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(repayment_entries).where(
+                repayment_entries.c.month == month,
+                repayment_entries.c.person == person,
+            ).order_by(repayment_entries.c.paid_on, repayment_entries.c.id)
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def repayment_total(month: str, person: str) -> int:
+    entries_sum = sum(int(e["amount"])
+                      for e in load_repayment_entries(month, person))
+    return get_repayment(month, person) + entries_sum
+
+
+def add_repayment_entry(person: str, paid_on, amount: int, memo: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(repayment_entries.insert().values(
+            month=paid_on.strftime("%Y-%m"), person=person,
+            paid_on=paid_on.isoformat(), amount=int(amount),
+            memo=memo or ""))
+    load_repayment_entries.clear()
+
+
+def delete_repayment_entry(entry_id: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(repayment_entries.delete().where(
+            repayment_entries.c.id == entry_id))
+    load_repayment_entries.clear()
 
 
 def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
@@ -793,8 +838,8 @@ def month_list(month: str):
 
 @st.fragment(run_every="5s")
 def live_repay(month: str):
-    rk_v = get_repayment(month, "くるき")
-    ra_v = get_repayment(month, "あかり")
+    rk_v = repayment_total(month, "くるき")
+    ra_v = repayment_total(month, "あかり")
     st.markdown(
         f"""
         <div class="cards">
@@ -808,20 +853,70 @@ def live_repay(month: str):
     )
 
 
+@st.dialog("返済の内訳")
+def repay_detail_dialog(person: str, target_month: str):
+    st.write(f"{person} ・ {target_month}")
+    entries = load_repayment_entries(target_month, person)
+    if entries:
+        for e in entries:
+            c1, c2 = st.columns([4, 1])
+            with c1:
+                line = f"{e['paid_on']} / {yen(int(e['amount']))}"
+                if e["memo"]:
+                    line += f" / {e['memo']}"
+                st.write(line)
+            with c2:
+                if st.button("削除", key=f"rdel_{e['id']}"):
+                    delete_repayment_entry(int(e["id"]))
+                    st.rerun()
+    else:
+        st.info("この月の返済記録はまだありません")
+    legacy = get_repayment(target_month, person)
+    if legacy:
+        st.caption(f"旧形式の合計入力分: {yen(legacy)}")
+    st.write(f"合計: {yen(repayment_total(target_month, person))}")
+
+
 with st.container(key="sec_repay"):
     st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
-    repay_k = get_repayment(month, "くるき")
-    repay_a = get_repayment(month, "あかり")
     live_repay(month)
-    with st.expander("返済額を入力する"):
-        rk = st.number_input("くるき の返済額 (円)", min_value=0, step=100,
-                             value=repay_k, key=f"rk_{month}")
-        ra = st.number_input("あかり の返済額 (円)", min_value=0, step=100,
-                             value=repay_a, key=f"ra_{month}")
-        if st.button("返済額を保存", use_container_width=True):
-            set_repayment(month, "くるき", int(rk))
-            set_repayment(month, "あかり", int(ra))
-            st.rerun()
+    dcol1, dcol2 = st.columns(2)
+    with dcol1:
+        if st.button("詳細", key="repay_detail_k", use_container_width=True):
+            repay_detail_dialog("くるき", month)
+    with dcol2:
+        if st.button("詳細", key="repay_detail_a", use_container_width=True):
+            repay_detail_dialog("あかり", month)
+    with st.expander("返済を記録する"):
+        st.radio("返済した人", ["くるき", "あかり"], horizontal=True,
+                 key="repay_person")
+        st.date_input("日付", value=date.today(), key="repay_date")
+        st.number_input("金額", min_value=0, step=100, value=None,
+                        key="repay_amount")
+        st.text_input("内容", key="repay_memo")
+
+        def _submit_repay():
+            amt = st.session_state.get("repay_amount")
+            if not amt or amt <= 0:
+                st.session_state["repay_error"] = True
+                return
+            d = st.session_state.get("repay_date", date.today())
+            add_repayment_entry(
+                st.session_state.get("repay_person", "くるき"), d, int(amt),
+                st.session_state.get("repay_memo", ""))
+            st.session_state["month"] = d.strftime("%Y-%m")
+            st.session_state["repay_amount"] = None
+            st.session_state["repay_memo"] = ""
+            st.session_state["repay_error"] = False
+            st.session_state["repay_done"] = True
+
+        st.button("記録する", use_container_width=True, key="repay_add",
+                  on_click=_submit_repay)
+        if st.session_state.get("repay_error"):
+            st.error("金額を入れてください")
+    if st.session_state.pop("repay_done", False):
+        st.toast("返済を記録しました")
+        st.rerun()
 
 with st.container(key="sec_list"):
     month_list(month)
