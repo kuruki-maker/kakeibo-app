@@ -882,8 +882,6 @@ def repay_detail_dialog(target_month: str):
 with st.container(key="sec_repay"):
     st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
     live_repay(month)
-    if st.button("詳細", key="repay_detail", use_container_width=True):
-        repay_detail_dialog(month)
     with st.expander("返済を記録する"):
         st.radio("返済した人", ["くるき", "あかり"], horizontal=True,
                  key="repay_person")
@@ -911,6 +909,8 @@ with st.container(key="sec_repay"):
                   on_click=_submit_repay)
         if st.session_state.get("repay_error"):
             st.error("金額を入れてください")
+    if st.button("詳細", key="repay_detail", use_container_width=True):
+        repay_detail_dialog(month)
     if st.session_state.pop("repay_done", False):
         st.toast("返済を記録しました")
         st.rerun()
