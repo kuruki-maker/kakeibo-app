@@ -934,7 +934,7 @@ export default function(component) {
   }, { passive: true });
   window.addEventListener('touchmove', (e) => {
     if (ptrY === null) return;
-    if (e.touches[0].clientY - ptrY > 110) {
+    if (e.touches[0].clientY - ptrY > 240) {
       ptrY = null;
       location.reload();
     }
