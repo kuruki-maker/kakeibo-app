@@ -122,7 +122,10 @@ st.markdown(
       }
       .card .value.repay { color: #b7791f; }
       .st-key-sec_visual { background: #e9f3fb; border-radius: 18px; padding: 14px 12px 8px 12px; position: relative; }
-      .st-key-plan_open button { height: 80px; min-height: 80px; border-radius: 16px; font-weight: 900; font-size: 1rem; }
+      .st-key-plan_box { background: #ffffff; border: 1px solid #e6edf4; border-radius: 16px; padding: 12px 16px; box-shadow: 0 2px 10px rgba(15,42,67,.05); margin-bottom: 8px; }
+      .plan-label { font-size: .78rem; font-weight: 700; letter-spacing: .08em; color: #7c8da6; }
+      .plan-value { font-size: 1.45rem; font-weight: 900; color: #0f2a43; margin-top: 2px; }
+      .st-key-plan_open button { height: 52px; min-height: 52px; border-radius: 12px; font-weight: 900; font-size: 1rem; }
       .st-key-budget_tap { position: absolute; top: 227px; left: 12px; width: calc(50% - 18px); height: 82px; z-index: 5; }
       .st-key-budget_tap [data-testid="stButton"] { height: 100%; }
       .st-key-budget_tap button { width: 100%; height: 100% !important; min-height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
@@ -703,20 +706,17 @@ def live_visual(month: str):
         """,
         unsafe_allow_html=True,
     )
-    c_plan, c_btn = st.columns([3, 1])
-    with c_plan:
-        st.markdown(
-            f"""
-            <div class="cards" style="margin:0;">
-              <div class="card"><div class="label">今月使用予定</div>
-                <div class="value">{yen(planned_m)}</div></div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with c_btn:
-        if st.button("予定", key="plan_open", use_container_width=True):
-            planned_dialog(month)
+    with st.container(key="plan_box"):
+        c_plan, c_btn = st.columns([3, 1], vertical_alignment="center")
+        with c_plan:
+            st.markdown(
+                f'<div class="plan-label">今月使用予定</div>'
+                f'<div class="plan-value">{yen(planned_m)}</div>',
+                unsafe_allow_html=True,
+            )
+        with c_btn:
+            if st.button("予定", key="plan_open", use_container_width=True):
+                planned_dialog(month)
     if st.button("予算", key="budget_tap"):
         planned_dialog(month)
     if budget_m > 0 and budget_m - spent_m < 0:
@@ -900,22 +900,34 @@ export default function(component) {
   tick();
   setInterval(tick, 250);
   const spin = parentElement.querySelector('#spin');
-  let hideTimer = null;
-  const checkSpin = () => {
-    if (document.querySelector('.stale-element')) {
-      spin.style.display = 'block';
-      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-    } else if (!hideTimer) {
-      hideTimer = setTimeout(() => {
-        spin.style.display = 'none'; hideTimer = null;
-      }, 400);
-    }
+  let spinShown = false, lastMut = Date.now(), maxTimer = null;
+  const showSpin = () => {
+    spin.style.display = 'block'; spinShown = true; lastMut = Date.now();
+    if (maxTimer) clearTimeout(maxTimer);
+    maxTimer = setTimeout(hideSpin, 20000);
   };
-  new MutationObserver(checkSpin).observe(document.body, {
+  const hideSpin = () => {
+    spin.style.display = 'none'; spinShown = false;
+    if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
+  };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-testid="stButton"]')) showSpin();
+  }, true);
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (parentElement.contains(m.target)) continue;
+      lastMut = Date.now();
+      if (document.querySelector('.stale-element, [data-stale="true"]')) {
+        showSpin();
+      }
+    }
+  }).observe(document.body, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ['class'],
+    attributeFilter: ['class', 'data-stale'],
   });
-  checkSpin();
+  setInterval(() => {
+    if (spinShown && Date.now() - lastMut > 800) hideSpin();
+  }, 200);
   let ptrY = null;
   window.addEventListener('touchstart', (e) => {
     ptrY = (window.scrollY <= 0) ? e.touches[0].clientY : null;
