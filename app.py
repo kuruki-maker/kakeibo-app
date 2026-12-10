@@ -122,6 +122,7 @@ st.markdown(
       }
       .card .value.repay { color: #b7791f; }
       .st-key-sec_visual { background: #e9f3fb; border-radius: 18px; padding: 14px 12px 8px 12px; position: relative; }
+      .st-key-plan_open button { height: 80px; min-height: 80px; border-radius: 16px; font-weight: 900; font-size: 1rem; }
       .st-key-budget_tap { position: absolute; top: 227px; left: 12px; width: calc(50% - 18px); height: 82px; z-index: 5; }
       .st-key-budget_tap [data-testid="stButton"] { height: 100%; }
       .st-key-budget_tap button { width: 100%; height: 100% !important; min-height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
@@ -699,13 +700,23 @@ def live_visual(month: str):
           <div class="card"><div class="label">使った金額</div>
             <div class="value spent">{yen(spent_m)}</div></div>
         </div>
-        <div class="cards">
-          <div class="card"><div class="label">今月使用予定</div>
-            <div class="value">{yen(planned_m)}</div></div>
-        </div>
         """,
         unsafe_allow_html=True,
     )
+    c_plan, c_btn = st.columns([3, 1])
+    with c_plan:
+        st.markdown(
+            f"""
+            <div class="cards" style="margin:0;">
+              <div class="card"><div class="label">今月使用予定</div>
+                <div class="value">{yen(planned_m)}</div></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with c_btn:
+        if st.button("予定", key="plan_open", use_container_width=True):
+            planned_dialog(month)
     if st.button("予算", key="budget_tap"):
         planned_dialog(month)
     if budget_m > 0 and budget_m - spent_m < 0:
@@ -860,12 +871,18 @@ _amount_input = st.components.v2.component(
     "amount_input", html=_AMT_HTML, css=_AMT_CSS, js=_AMT_JS
 )
 
-_CD_HTML = """<div id="cd">60</div>"""
+_CD_HTML = """<div id="cd">60</div><div id="spin"></div>"""
 
 _CD_CSS = """
 #cd { position: fixed; top: 3px; left: 6px; font-size: 10px; line-height: 1;
   color: rgba(110, 128, 145, .8); font-family: monospace; z-index: 999999;
   pointer-events: none; }
+#spin { position: fixed; top: 10px; left: 50%; margin-left: -15px;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 4px solid rgba(47, 127, 196, .25); border-top-color: #2f7fc4;
+  background: rgba(255, 255, 255, .85); z-index: 999999; display: none;
+  pointer-events: none; animation: cdspin .8s linear infinite; }
+@keyframes cdspin { to { transform: rotate(360deg); } }
 """
 
 _CD_JS = """
@@ -882,6 +899,34 @@ export default function(component) {
   };
   tick();
   setInterval(tick, 250);
+  const spin = parentElement.querySelector('#spin');
+  let hideTimer = null;
+  const checkSpin = () => {
+    if (document.querySelector('.stale-element')) {
+      spin.style.display = 'block';
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    } else if (!hideTimer) {
+      hideTimer = setTimeout(() => {
+        spin.style.display = 'none'; hideTimer = null;
+      }, 400);
+    }
+  };
+  new MutationObserver(checkSpin).observe(document.body, {
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ['class'],
+  });
+  checkSpin();
+  let ptrY = null;
+  window.addEventListener('touchstart', (e) => {
+    ptrY = (window.scrollY <= 0) ? e.touches[0].clientY : null;
+  }, { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    if (ptrY === null) return;
+    if (e.touches[0].clientY - ptrY > 110) {
+      ptrY = null;
+      location.reload();
+    }
+  }, { passive: true });
 }
 """
 
