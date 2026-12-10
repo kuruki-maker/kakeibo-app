@@ -122,6 +122,9 @@ st.markdown(
       }
       .card .value.repay { color: #b7791f; }
       .st-key-sec_visual { background: #e9f3fb; border-radius: 18px; padding: 14px 12px 8px 12px; position: relative; }
+      .st-key-budget_tap { position: absolute; top: 227px; left: 12px; width: calc(50% - 18px); height: 82px; z-index: 5; }
+      .st-key-budget_tap [data-testid="stButton"] { height: 100%; }
+      .st-key-budget_tap button { width: 100%; height: 100% !important; min-height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
       .st-key-piggy_tap { position: absolute; top: 0; left: calc(50% + 28px); width: 152px; height: 232px; z-index: 5; }
       .st-key-piggy_tap [data-testid="stButton"] { height: 100%; }
       .st-key-piggy_tap button { width: 100%; height: 100% !important; min-height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
@@ -227,6 +230,14 @@ repayment_entries = Table(
     Column("amount", Integer, nullable=False),
     Column("memo", String(200), nullable=False, default=""),
 )
+planned_expenses = Table(
+    "planned_expenses",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("month", String(7), nullable=False),
+    Column("amount", Integer, nullable=False),
+    Column("memo", String(200), nullable=False, default=""),
+)
 backups_tbl = Table(
     "backups",
     metadata,
@@ -257,6 +268,7 @@ def build_backup_payload() -> str:
         for _name, _tbl in (("expenses", expenses), ("budgets", budgets),
                             ("repayments", repayments),
                             ("repayment_entries", repayment_entries),
+                            ("planned_expenses", planned_expenses),
                             ("piggy_uses", piggy_uses)):
             _rows = conn.execute(select(_tbl)).mappings().all()
             data[_name] = [dict(r) for r in _rows]
@@ -393,6 +405,35 @@ def add_repayment_entry(person: str, paid_on, amount: int, memo: str) -> None:
     load_repayment_entries.clear()
 
 
+@st.cache_data(ttl=4, show_spinner=False)
+def load_planned(month: str):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(planned_expenses).where(
+                planned_expenses.c.month == month
+            ).order_by(planned_expenses.c.id)
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def planned_total(month: str) -> int:
+    return sum(int(e["amount"]) for e in load_planned(month))
+
+
+def add_planned(month: str, amount: int, memo: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(planned_expenses.insert().values(
+            month=month, amount=int(amount), memo=memo or ""))
+    load_planned.clear()
+
+
+def delete_planned(entry_id: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(planned_expenses.delete().where(
+            planned_expenses.c.id == entry_id))
+    load_planned.clear()
+
+
 def delete_repayment_entry(entry_id: int) -> None:
     with engine.begin() as conn:
         conn.execute(repayment_entries.delete().where(
@@ -505,7 +546,7 @@ def shift_month(month: str, delta: int) -> str:
 
 
 # ---------------------------------------------------------------- 水位サークル
-def visual_block(budget: int, spent: int, piggy: int) -> str:
+def visual_block(budget: int, spent: int, piggy: int, planned: int = 0) -> str:
     """水位サークル + 貯金箱 を横並びにしたメインビジュアル。"""
     remain = budget - spent
     if budget > 0:
@@ -563,6 +604,9 @@ def visual_block(budget: int, spent: int, piggy: int) -> str:
         <text x="100" y="142" text-anchor="middle"
               font-family="'Noto Sans JP',sans-serif" font-size="12"
               font-weight="700" fill="#51637a">あと {pct_label}</text>
+        <text x="100" y="164" text-anchor="middle"
+              font-family="'Noto Sans JP',sans-serif" font-size="13"
+              font-weight="700" fill="#51637a">{f"（{yen(budget - planned)}）" if budget > 0 else ""}</text>
       </svg>
     """
     piggy_svg = """
@@ -642,7 +686,9 @@ def live_visual(month: str):
     budget_m = get_budget(month)
     spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
     piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
-    st.markdown(visual_block(budget_m, spent_m, piggy_m), unsafe_allow_html=True)
+    planned_m = planned_total(month)
+    st.markdown(visual_block(budget_m, spent_m, piggy_m, planned_m),
+                unsafe_allow_html=True)
     if st.button("貯金箱を使う", key="piggy_tap"):
         piggy_use_dialog()
     st.markdown(
@@ -653,11 +699,47 @@ def live_visual(month: str):
           <div class="card"><div class="label">使った金額</div>
             <div class="value spent">{yen(spent_m)}</div></div>
         </div>
+        <div class="cards">
+          <div class="card"><div class="label">今月使用予定</div>
+            <div class="value">{yen(planned_m)}</div></div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
+    if st.button("予算", key="budget_tap"):
+        planned_dialog(month)
     if budget_m > 0 and budget_m - spent_m < 0:
         st.error(f"予算オーバー: {yen(spent_m - budget_m)} 超過しています")
+
+
+@st.dialog("今月使用予定")
+def planned_dialog(target_month: str):
+    items = load_planned(target_month)
+    st.write(f"合計: **{yen(planned_total(target_month))}**")
+    if items:
+        for it in items:
+            c1, c2 = st.columns([4, 1])
+            with c1:
+                line = yen(int(it["amount"]))
+                if it["memo"]:
+                    line += f" / {it['memo']}"
+                st.write(line)
+            with c2:
+                if st.button("削除", key=f"pdel_{it['id']}"):
+                    delete_planned(int(it["id"]))
+                    st.rerun()
+    else:
+        st.info("まだ登録がありません")
+    st.divider()
+    amt = st.number_input("金額", min_value=0, step=100, value=None,
+                          key="plan_amount")
+    memo = st.text_input("内容", key="plan_memo")
+    if st.button("追加する", type="primary", use_container_width=True):
+        if not amt or amt <= 0:
+            st.error("金額を入れてください")
+        else:
+            add_planned(target_month, int(amt), memo)
+            st.rerun()
 
 
 @st.dialog("貯金箱から使う")
