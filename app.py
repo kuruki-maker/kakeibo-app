@@ -634,7 +634,7 @@ spent = int(df["amount"].sum()) if not df.empty else 0
 remain = budget - spent
 
 # 水位サークル + 予算/使った金額 (5秒ごとに自動更新)
-@st.fragment(run_every="5s")
+@st.fragment(run_every="30s")
 def live_visual(month: str):
     df_all_m = load_all()
     df_m = (df_all_m[df_all_m["spent_on"].str.startswith(month)]
@@ -819,7 +819,7 @@ with st.container(key="sec_add"):
 
 
 # 今月の一覧 + 編集・削除 (5秒ごとに自動更新)
-@st.fragment(run_every="5s")
+@st.fragment(run_every="30s")
 def month_list(month: str):
     df_all = load_all()
     df = (df_all[df_all["spent_on"].str.startswith(month)]
@@ -836,7 +836,7 @@ def month_list(month: str):
                  hide_index=True)
 
 
-@st.fragment(run_every="5s")
+@st.fragment(run_every="30s")
 def live_repay(month: str):
     rk_v = repayment_total(month, "くるき")
     ra_v = repayment_total(month, "あかり")
@@ -883,7 +883,7 @@ with st.container(key="sec_repay"):
     st.markdown("<div class='section-title'>返済額</div>", unsafe_allow_html=True)
     live_repay(month)
     with st.expander("返済を記録する"):
-        st.radio("返済した人", ["くるき", "あかり"], horizontal=True,
+        st.radio("返済する人", ["くるき", "あかり"], horizontal=True,
                  key="repay_person")
         st.date_input("日付", value=date.today(), key="repay_date")
         st.number_input("金額", min_value=0, step=100, value=None,
@@ -966,7 +966,7 @@ with st.container(key="sec_list"):
                     st.rerun()
 
 
-@st.fragment(run_every="5s")
+@st.fragment(run_every="30s")
 def live_months():
     df_all_m = load_all()
     months6 = [shift_month(date.today().strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
