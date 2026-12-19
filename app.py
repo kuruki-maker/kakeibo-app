@@ -12,7 +12,7 @@
 """
 
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import streamlit as st
@@ -126,16 +126,38 @@ st.markdown(
       .plan-label { font-size: .78rem; font-weight: 700; letter-spacing: .08em; color: #7c8da6; }
       .plan-value { font-size: 1.45rem; font-weight: 900; color: #0f2a43; margin-top: 2px; }
       .st-key-plan_open button { height: 52px; min-height: 52px; border-radius: 12px; font-weight: 900; font-size: 1rem; }
-      .st-key-budget_tap { position: absolute; top: 227px; left: 12px; width: calc(50% - 18px); height: 82px; z-index: 5; }
+      .st-key-budget_tap { position: absolute; top: 299px; left: 12px; width: calc(50% - 18px); height: 82px; z-index: 5; }
       .st-key-budget_tap [data-testid="stButton"] { height: 100%; }
       .st-key-budget_tap button { width: 100%; height: 100% !important; min-height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
-      .st-key-piggy_tap { position: absolute; top: 0; left: calc(50% + 28px); width: 152px; height: 232px; z-index: 5; }
+      .st-key-piggy_tap { position: absolute; top: 72px; left: calc(50% + 28px); width: 152px; height: 232px; z-index: 5; }
       .st-key-piggy_tap [data-testid="stButton"] { height: 100%; }
       .st-key-piggy_tap button { width: 100%; height: 100% !important; min-height: 100%; opacity: 0 !important; background: transparent !important; border: none !important; color: transparent !important; box-shadow: none !important; cursor: pointer; }
       .st-key-sec_add { background: #eafaf1; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_repay { background: #fdf6e3; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_list { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_months { background: #e8f6f6; border-radius: 18px; padding: 12px 14px 10px 14px; }
+      /* ブタさんの吹き出し (高さ固定60px+余白12px=72px。overlay配置のずれ補正済み) */
+      .piggy-bubble {
+        --bubble-bg: #ffffff; --bubble-border: #f3d9e2;
+        position: relative; background: var(--bubble-bg);
+        border: 1px solid var(--bubble-border); border-radius: 16px;
+        padding: 8px 14px; margin: 0 2px 12px auto; width: 88%;
+        height: 60px; box-sizing: border-box; overflow: hidden;
+        display: flex; align-items: center;
+        box-shadow: 0 2px 8px rgba(15,42,67,.08);
+        font-size: .85rem; font-weight: 700; color: #0f2a43; line-height: 1.45;
+        pointer-events: none;
+      }
+      .piggy-bubble::after {
+        content: ""; position: absolute; bottom: -9px; right: 64px;
+        width: 16px; height: 16px; background: var(--bubble-bg);
+        border-right: 1px solid var(--bubble-border);
+        border-bottom: 1px solid var(--bubble-border);
+        border-bottom-right-radius: 4px; transform: rotate(45deg);
+      }
+      .piggy-bubble.stage-happy { --bubble-bg: #fff5f8; --bubble-border: #f6b8cc; }
+      .piggy-bubble.stage-worried { --bubble-bg: #fffaf0; --bubble-border: #ecd9a8; }
+      .piggy-bubble.stage-over { --bubble-bg: #eef5ff; --bubble-border: #a9c8ee; }
       hr.sep {
         border: none; border-top: 3px solid #c9d8e6; border-radius: 2px;
         margin: 14px 0 2px 0;
@@ -549,8 +571,171 @@ def shift_month(month: str, delta: int) -> str:
     return f"{y:04d}-{m:02d}"
 
 
+# ---------------------------------------------------------------- 分析コメント
+# 使い道メモのキーワードでカテゴリ分類する (判定順序が大事:
+# 猫カフェ→娯楽を飲食のカフェより先に、コスメ→美容を娯楽のコスより先に判定)
+CATEGORIES = [
+    ("交通費", ["交通費", "高速", "駐車場", "ガソリン", "電車", "バス",
+                "タクシー", "ETC", "新幹線"]),
+    ("美容", ["エクステ", "マツパ", "カラコン", "レブロン", "コスメ",
+              "美容", "ネイル", "化粧"]),
+    ("娯楽", ["ゲーセン", "猫カフェ", "コスプレ", "コス", "ゲーム",
+              "映画", "カラオケ"]),
+    ("飲食", ["ラーメン", "カフェ", "コンビニ", "マック", "スタバ",
+              "コーラ", "ファンタ", "ケーキ", "パフェ", "ゴンチャ",
+              "トリキ", "居酒屋", "レストラン", "ごはん", "お菓子",
+              "マシュマロ", "アイス", "パン", "弁当"]),
+    ("買い物", ["ドンキ", "ウエルシア", "スーパー", "マスク", "買い物",
+                "Amazon", "イオン"]),
+]
+
+
+def classify_memo(memo: str) -> str:
+    text = memo or ""
+    for name, keywords in CATEGORIES:
+        if any(k in text for k in keywords):
+            return name
+    return "その他"
+
+
+def category_totals(df: pd.DataFrame) -> dict:
+    totals: dict = {}
+    if df is None or df.empty:
+        return totals
+    for row in df.itertuples():
+        cat = classify_memo(str(row.memo))
+        totals[cat] = totals.get(cat, 0) + int(row.amount)
+    return totals
+
+
+def piggy_stage(budget: int, spent: int) -> str:
+    """予算の残り具合でブタさんの状態を決める (水槽の色条件と揃える)。"""
+    if budget <= 0:
+        return "normal"
+    remain = budget - spent
+    if remain < 0:
+        return "over"
+    pct = remain / budget
+    if pct <= 0.2:
+        return "worried"
+    if pct <= 0.5:
+        return "normal"
+    return "happy"
+
+
+def piggy_comment(month: str, df: pd.DataFrame, budget: int, spent: int) -> str:
+    """ブタさんの吹き出し用コメント (最大2行、<br>区切り)。"""
+    stage = piggy_stage(budget, spent)
+    if spent <= 0 or df is None or df.empty:
+        return "この月はまだ支出がないブー<br>のんびりいこうね✨"
+    totals = category_totals(df)
+    ranked = sorted(totals.items(), key=lambda kv: -kv[1])
+    top_cat, top_amt = ranked[0]
+    pct = top_amt / spent * 100 if spent > 0 else 0
+    if pct >= 40:
+        line1 = f"{top_cat}に{yen(top_amt)}（{pct:.0f}%）、使いすぎかも…"
+    else:
+        line1 = f"{top_cat}に{yen(top_amt)}、全体の{pct:.0f}%だよ"
+    remain = budget - spent
+    today = date.today()
+    if remain < 0:
+        line2 = f"{yen(-remain)}オーバーだブー（＞＜）"
+    elif month == today.strftime("%Y-%m"):
+        # 月末までの残り日数 (今日を含む)
+        if today.month == 12:
+            next_first = date(today.year + 1, 1, 1)
+        else:
+            next_first = date(today.year, today.month + 1, 1)
+        days_left = (next_first - today).days
+        per_day = remain // days_left if days_left > 0 else remain
+        if stage == "worried":
+            line2 = f"残り少ないブー…1日{yen(per_day)}ペースだよ"
+        elif stage == "happy":
+            line2 = f"あと{days_left}日、1日{yen(per_day)}ペースで余裕だブー✨"
+        else:
+            line2 = f"あと{days_left}日、1日{yen(per_day)}ペースだよ"
+    elif month < today.strftime("%Y-%m"):
+        line2 = "予算内におさまったよ、えらいブー✨"
+    elif len(ranked) > 1:
+        line2 = f"次は{ranked[1][0]}が{yen(ranked[1][1])}だね"
+    else:
+        line2 = "この調子でいこうブー"
+    return f"{line1}<br>{line2}"
+
+
+def _piggy_svg(stage: str) -> str:
+    """貯金箱のブタさん。状態で色・表情が変わる (配置・サイズは元のまま)。"""
+    palettes = {
+        #            体          輪郭        鼻          鼻の穴/投入口
+        "happy":   ("#ffb7c9", "#f2789f", "#ffd3de", "#c94f7c"),
+        "normal":  ("#f9c3d0", "#e58aa0", "#fbd9e1", "#c96b84"),
+        "worried": ("#f3d7dd", "#d9a3b2", "#f8e6ea", "#b07d8d"),
+        "over":    ("#c3d9f2", "#84aede", "#dcebfb", "#5b84b8"),
+    }
+    body, stroke, snout, dark = palettes.get(stage, palettes["normal"])
+    drop = ('<path d="M0,-9 C4,-2 6,2 6,5 a6,6 0 1 1 -12,0 '
+            'C-6,2 -4,-2 0,-9 Z" fill="{c}" transform="translate({x},{y})"/>')
+    sparkle = ('<path d="M0,-7 L1.8,-1.8 L7,0 L1.8,1.8 L0,7 L-1.8,1.8 '
+               'L-7,0 L-1.8,-1.8 Z" fill="#f6c453" '
+               'transform="translate({x},{y})"/>')
+    if stage == "happy":
+        face = (
+            '<path d="M35,58 Q42,50 49,58" fill="none" stroke="#0f2a43" '
+            'stroke-width="3" stroke-linecap="round"/>'
+            '<ellipse cx="54" cy="69" rx="7" ry="4.5" fill="#ff8fab" opacity=".75"/>'
+            '<path d="M81,75 Q88,83 95,75 Q88,79 81,75 Z" fill="#c94f7c"/>'
+            + sparkle.format(x=18, y=30) + sparkle.format(x=106, y=22)
+        )
+    elif stage == "worried":
+        face = (
+            '<path d="M34,47 Q42,43 50,48" fill="none" stroke="#0f2a43" '
+            'stroke-width="2.5" stroke-linecap="round"/>'
+            '<circle cx="42" cy="57" r="3" fill="#0f2a43"/>'
+            '<path d="M81,79 q3.5,-3.5 7,0 q3.5,3.5 7,0" fill="none" '
+            'stroke="#0f2a43" stroke-width="2.5" stroke-linecap="round"/>'
+            + drop.format(c="#7ec3ee", x=22, y=32)
+        )
+    elif stage == "over":
+        face = (
+            '<path d="M35,49 L47,56 L35,63" fill="none" stroke="#0f2a43" '
+            'stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+            '<path d="M81,79 q3.5,-4 7,0 q3.5,4 7,0" fill="none" '
+            'stroke="#0f2a43" stroke-width="2.5" stroke-linecap="round"/>'
+            + drop.format(c="#5aa9e6", x=18, y=30)
+            + drop.format(c="#5aa9e6", x=30, y=16)
+            + drop.format(c="#5aa9e6", x=106, y=24)
+        )
+    else:  # normal
+        face = (
+            '<circle cx="42" cy="56" r="3" fill="#0f2a43"/>'
+            '<ellipse cx="54" cy="68" rx="6" ry="4" fill="#f6a8bc" opacity=".6"/>'
+            '<path d="M83,76 Q88,80 93,76" fill="none" stroke="#0f2a43" '
+            'stroke-width="2.5" stroke-linecap="round"/>'
+        )
+    return f"""
+      <svg viewBox="0 0 120 108" width="104" height="94" role="img"
+           style="max-width:30vw;height:auto;">
+        <circle cx="60" cy="9" r="8" fill="#f6c453" stroke="#dda92e" stroke-width="2"/>
+        <text x="60" y="13.5" text-anchor="middle" font-size="9" font-weight="900"
+              fill="#8a6410" font-family="'Noto Sans JP',sans-serif">¥</text>
+        <path d="M22,58 q-8,-4 -4,-12" fill="none" stroke="{stroke}" stroke-width="3"
+              stroke-linecap="round"/>
+        <ellipse cx="60" cy="64" rx="42" ry="30" fill="{body}" stroke="{stroke}" stroke-width="2"/>
+        <path d="M34,40 q4,-10 12,-6 q-2,8 -6,10 z" fill="{body}" stroke="{stroke}" stroke-width="2"/>
+        <rect x="47" y="33" width="26" height="5" rx="2.5" fill="{dark}"/>
+        <ellipse cx="99" cy="62" rx="10" ry="9" fill="{snout}" stroke="{stroke}" stroke-width="2"/>
+        <circle cx="96" cy="62" r="1.8" fill="{dark}"/>
+        <circle cx="102" cy="62" r="1.8" fill="{dark}"/>
+        {face}
+        <rect x="34" y="90" width="8" height="9" rx="3" fill="{body}" stroke="{stroke}" stroke-width="1.5"/>
+        <rect x="78" y="90" width="8" height="9" rx="3" fill="{body}" stroke="{stroke}" stroke-width="1.5"/>
+      </svg>
+    """
+
+
 # ---------------------------------------------------------------- 水位サークル
-def visual_block(budget: int, spent: int, piggy: int, planned: int = 0) -> str:
+def visual_block(budget: int, spent: int, piggy: int, planned: int = 0,
+                 bubble: str = "") -> str:
     """水位サークル + 貯金箱 を横並びにしたメインビジュアル。"""
     remain = budget - spent
     if budget > 0:
@@ -613,26 +798,14 @@ def visual_block(budget: int, spent: int, piggy: int, planned: int = 0) -> str:
               font-weight="700" fill="#51637a">{f"（実質：{yen(remain - planned)}）" if budget > 0 else ""}</text>
       </svg>
     """
-    piggy_svg = """
-      <svg viewBox="0 0 120 108" width="104" height="94" role="img"
-           style="max-width:30vw;height:auto;">
-        <circle cx="60" cy="9" r="8" fill="#f6c453" stroke="#dda92e" stroke-width="2"/>
-        <text x="60" y="13.5" text-anchor="middle" font-size="9" font-weight="900"
-              fill="#8a6410" font-family="'Noto Sans JP',sans-serif">¥</text>
-        <path d="M22,58 q-8,-4 -4,-12" fill="none" stroke="#e58aa0" stroke-width="3"
-              stroke-linecap="round"/>
-        <ellipse cx="60" cy="64" rx="42" ry="30" fill="#f9c3d0" stroke="#e58aa0" stroke-width="2"/>
-        <path d="M34,40 q4,-10 12,-6 q-2,8 -6,10 z" fill="#f9c3d0" stroke="#e58aa0" stroke-width="2"/>
-        <rect x="47" y="33" width="26" height="5" rx="2.5" fill="#c96b84"/>
-        <ellipse cx="99" cy="62" rx="10" ry="9" fill="#fbd9e1" stroke="#e58aa0" stroke-width="2"/>
-        <circle cx="96" cy="62" r="1.8" fill="#c96b84"/>
-        <circle cx="102" cy="62" r="1.8" fill="#c96b84"/>
-        <circle cx="42" cy="56" r="3" fill="#0f2a43"/>
-        <rect x="34" y="90" width="8" height="9" rx="3" fill="#f9c3d0" stroke="#e58aa0" stroke-width="1.5"/>
-        <rect x="78" y="90" width="8" height="9" rx="3" fill="#f9c3d0" stroke="#e58aa0" stroke-width="1.5"/>
-      </svg>
-    """
+    stage = piggy_stage(budget, spent)
+    piggy_svg = _piggy_svg(stage)
+    bubble_html = (
+        f"<div class='piggy-bubble stage-{stage}'>{bubble}</div>"
+        if bubble else ""
+    )
     return f"""
+    {bubble_html}
     <div style="display:flex;align-items:center;justify-content:center;gap:2px;padding:4px 0 0 0;">
       <div>{circle_svg}</div>
       <div style="text-align:center;min-width:112px;">
@@ -691,8 +864,10 @@ def live_visual(month: str):
     spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
     piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
     planned_m = planned_total(month)
-    st.markdown(visual_block(budget_m, spent_m, piggy_m, planned_m),
-                unsafe_allow_html=True)
+    st.markdown(
+        visual_block(budget_m, spent_m, piggy_m, planned_m,
+                     bubble=piggy_comment(month, df_m, budget_m, spent_m)),
+        unsafe_allow_html=True)
     if st.button("貯金箱を使う", key="piggy_tap"):
         piggy_use_dialog()
     st.markdown(
@@ -934,7 +1109,7 @@ export default function(component) {
   }, { passive: true });
   window.addEventListener('touchmove', (e) => {
     if (ptrY === null) return;
-    if (e.touches[0].clientY - ptrY > 240) {
+    if (e.touches[0].clientY - ptrY > 400) {
       ptrY = null;
       location.reload();
     }
