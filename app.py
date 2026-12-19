@@ -11,10 +11,10 @@
 - Secrets / 環境変数に DATABASE_URL (PostgreSQL) があればそちらを使う
 """
 
+import html
 import os
 from datetime import date, datetime, timedelta
 
-import pandas as pd
 import streamlit as st
 from sqlalchemy import (
     Column,
@@ -32,7 +32,7 @@ st.set_page_config(page_title="ふたり家計簿", page_icon="💰", layout="ce
 st.markdown(
     """
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+      @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&display=swap');
       html, body, [class*="css"] { font-family: 'Noto Sans JP', sans-serif; }
       .block-container { max-width: 520px; padding-top: 1.4rem; padding-bottom: 2rem; }
       #MainMenu, footer, header { visibility: hidden; }
@@ -136,28 +136,57 @@ st.markdown(
       .st-key-sec_repay { background: #fdf6e3; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_list { background: #f3eefc; border-radius: 18px; padding: 12px 14px 6px 14px; }
       .st-key-sec_months { background: #e8f6f6; border-radius: 18px; padding: 12px 14px 10px 14px; }
-      /* ブタさんの吹き出し (高さ固定60px+余白12px=72px。overlay配置のずれ補正済み) */
+      /* ブタさんの吹き出し (漫画風: 太い枠+丸み+しっぽがブタさんを指す。
+         高さ固定60px+余白12px=72px。overlay配置のずれ補正済み) */
       .piggy-bubble {
-        --bubble-bg: #ffffff; --bubble-border: #f3d9e2;
+        --bubble-bg: #ffffff; --bubble-border: #e58aa0;
         position: relative; background: var(--bubble-bg);
-        border: 1px solid var(--bubble-border); border-radius: 16px;
-        padding: 8px 14px; margin: 0 2px 12px auto; width: 88%;
-        height: 60px; box-sizing: border-box; overflow: hidden;
+        border: 2.5px solid var(--bubble-border); border-radius: 24px;
+        padding: 8px 16px; margin: 0 6px 12px auto; width: 86%;
+        height: 60px; box-sizing: border-box;
         display: flex; align-items: center;
-        box-shadow: 0 2px 8px rgba(15,42,67,.08);
-        font-size: .85rem; font-weight: 700; color: #0f2a43; line-height: 1.45;
+        box-shadow: 0 3px 0 rgba(15,42,67,.10);
+        font-size: .84rem; font-weight: 700; color: #0f2a43; line-height: 1.45;
         pointer-events: none;
       }
-      .piggy-bubble::after {
-        content: ""; position: absolute; bottom: -9px; right: 64px;
-        width: 16px; height: 16px; background: var(--bubble-bg);
-        border-right: 1px solid var(--bubble-border);
-        border-bottom: 1px solid var(--bubble-border);
-        border-bottom-right-radius: 4px; transform: rotate(45deg);
+      .piggy-bubble::before {
+        /* しっぽの外側 (枠線色) */
+        content: ""; position: absolute; bottom: -16px; right: 62px;
+        width: 0; height: 0;
+        border-left: 13px solid transparent;
+        border-right: 13px solid transparent;
+        border-top: 17px solid var(--bubble-border);
+        transform: rotate(14deg);
       }
-      .piggy-bubble.stage-happy { --bubble-bg: #fff5f8; --bubble-border: #f6b8cc; }
-      .piggy-bubble.stage-worried { --bubble-bg: #fffaf0; --bubble-border: #ecd9a8; }
-      .piggy-bubble.stage-over { --bubble-bg: #eef5ff; --bubble-border: #a9c8ee; }
+      .piggy-bubble::after {
+        /* しっぽの内側 (背景色で枠線を消して一体化させる) */
+        content: ""; position: absolute; bottom: -10px; right: 64.5px;
+        width: 0; height: 0;
+        border-left: 10.5px solid transparent;
+        border-right: 10.5px solid transparent;
+        border-top: 14px solid var(--bubble-bg);
+        transform: rotate(14deg);
+      }
+      .piggy-bubble.stage-happy { --bubble-bg: #fff5f8; --bubble-border: #f2789f; }
+      .piggy-bubble.stage-worried { --bubble-bg: #fffaf0; --bubble-border: #d9b45c; }
+      .piggy-bubble.stage-over { --bubble-bg: #eef5ff; --bubble-border: #84aede; }
+      /* この月の支出テーブル (st.dataframe代替) */
+      .exp-table-wrap {
+        background: #ffffff; border: 1px solid #e6edf4; border-radius: 14px;
+        max-height: 340px; overflow-y: auto; margin-bottom: 8px;
+      }
+      .exp-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+      .exp-table th {
+        position: sticky; top: 0; background: #f4f8fc; color: #51637a;
+        font-size: .78rem; font-weight: 700; letter-spacing: .06em;
+        text-align: left; padding: 8px 12px; border-bottom: 1px solid #e6edf4;
+      }
+      .exp-table td {
+        padding: 7px 12px; border-bottom: 1px solid #eef3f8; color: #0f2a43;
+      }
+      .exp-table tr:last-child td { border-bottom: none; }
+      .exp-table .a { text-align: right; font-variant-numeric: tabular-nums; }
+      .exp-table td.d { color: #51637a; white-space: nowrap; width: 3.6rem; }
       hr.sep {
         border: none; border-top: 3px solid #c9d8e6; border-radius: 2px;
         margin: 14px 0 2px 0;
@@ -328,26 +357,32 @@ def maybe_snapshot() -> None:
         pass
 
 
-def _load_all_db() -> pd.DataFrame:
+def _load_all_db() -> list:
+    """全支出を dict のリストで返す (pandas不使用で起動を速くする)。"""
     with engine.connect() as conn:
         rows = conn.execute(
             select(expenses.c.id, expenses.c.spent_on, expenses.c.amount,
                    expenses.c.memo)
             .order_by(expenses.c.spent_on.desc(), expenses.c.id.desc())
         ).mappings().all()
-    df = pd.DataFrame(rows)
-    if df.empty:
-        return pd.DataFrame(columns=["id", "spent_on", "amount", "memo"])
-    return df
+    return [dict(r) for r in rows]
 
 
 @st.cache_data(ttl=15, show_spinner=False)
-def _load_all_cached() -> pd.DataFrame:
+def _load_all_cached() -> list:
     return _load_all_db()
 
 
-def load_all() -> pd.DataFrame:
-    return _load_all_cached().copy()
+def load_all() -> list:
+    return list(_load_all_cached())
+
+
+def month_rows(rows: list, month: str) -> list:
+    return [r for r in rows if str(r["spent_on"]).startswith(month)]
+
+
+def rows_total(rows: list) -> int:
+    return sum(int(r["amount"]) for r in rows)
 
 
 DEFAULT_BUDGET = 50000
@@ -480,7 +515,7 @@ def delete_repayment_entry(entry_id: int) -> None:
     _repayment_entries_month.clear()
 
 
-def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
+def piggy_total(rows_all: list, current_month: str) -> int:
     """確定した過去月について、予算 - 使った金額 (プラス分のみ) の累積。"""
     rows = _budget_rows()
     total = 0
@@ -488,12 +523,7 @@ def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
         mm = r["month"]
         if mm >= current_month:
             continue  # 今月以降はまだ確定していないので入れない
-        if df_all.empty:
-            spent_mm = 0
-        else:
-            spent_mm = int(
-                df_all.loc[df_all["spent_on"].str.startswith(mm), "amount"].sum()
-            )
+        spent_mm = rows_total(month_rows(rows_all, mm))
         diff = int(r["amount"]) - spent_mm
         if diff > 0:
             total += diff
@@ -611,13 +641,11 @@ def classify_memo(memo: str) -> str:
     return "その他"
 
 
-def category_totals(df: pd.DataFrame) -> dict:
+def category_totals(rows: list) -> dict:
     totals: dict = {}
-    if df is None or df.empty:
-        return totals
-    for row in df.itertuples():
-        cat = classify_memo(str(row.memo))
-        totals[cat] = totals.get(cat, 0) + int(row.amount)
+    for row in rows or []:
+        cat = classify_memo(str(row["memo"]))
+        totals[cat] = totals.get(cat, 0) + int(row["amount"])
     return totals
 
 
@@ -636,12 +664,12 @@ def piggy_stage(budget: int, spent: int) -> str:
     return "happy"
 
 
-def piggy_comment(month: str, df: pd.DataFrame, budget: int, spent: int) -> str:
+def piggy_comment(month: str, rows: list, budget: int, spent: int) -> str:
     """ブタさんの吹き出し用コメント (最大2行、<br>区切り)。"""
     stage = piggy_stage(budget, spent)
-    if spent <= 0 or df is None or df.empty:
+    if spent <= 0 or not rows:
         return "この月はまだ支出がないブー<br>のんびりいこうね✨"
-    totals = category_totals(df)
+    totals = category_totals(rows)
     ranked = sorted(totals.items(), key=lambda kv: -kv[1])
     top_cat, top_amt = ranked[0]
     pct = top_amt / spent * 100 if spent > 0 else 0
@@ -677,71 +705,93 @@ def piggy_comment(month: str, df: pd.DataFrame, budget: int, spent: int) -> str:
 
 
 def _piggy_svg(stage: str) -> str:
-    """貯金箱のブタさん。状態で色・表情が変わる (配置・サイズは元のまま)。"""
+    """貯金箱のブタさん (正面顔)。状態で色・表情が変わる。配置・サイズは元のまま。"""
     palettes = {
-        #            体          輪郭        鼻          鼻の穴/投入口
-        "happy":   ("#ffb7c9", "#f2789f", "#ffd3de", "#c94f7c"),
-        "normal":  ("#f9c3d0", "#e58aa0", "#fbd9e1", "#c96b84"),
-        "worried": ("#f3d7dd", "#d9a3b2", "#f8e6ea", "#b07d8d"),
-        "over":    ("#c3d9f2", "#84aede", "#dcebfb", "#5b84b8"),
+        #            体          輪郭        鼻/耳の中     鼻の穴/投入口  ほっぺ
+        "happy":   ("#ffb7c9", "#f2789f", "#ffd3de", "#c94f7c", "#ff8fab"),
+        "normal":  ("#f9c3d0", "#e58aa0", "#fbd9e1", "#c96b84", "#f6a8bc"),
+        "worried": ("#f3d7dd", "#d9a3b2", "#f8e6ea", "#b07d8d", "#eec3cd"),
+        "over":    ("#c3d9f2", "#84aede", "#dcebfb", "#5b84b8", "#a9c8ee"),
     }
-    body, stroke, snout, dark = palettes.get(stage, palettes["normal"])
+    body, stroke, snout, dark, cheek = palettes.get(stage, palettes["normal"])
+    ink = "#0f2a43"
     drop = ('<path d="M0,-9 C4,-2 6,2 6,5 a6,6 0 1 1 -12,0 '
             'C-6,2 -4,-2 0,-9 Z" fill="{c}" transform="translate({x},{y})"/>')
     sparkle = ('<path d="M0,-7 L1.8,-1.8 L7,0 L1.8,1.8 L0,7 L-1.8,1.8 '
                'L-7,0 L-1.8,-1.8 Z" fill="#f6c453" '
                'transform="translate({x},{y})"/>')
+    cheeks = (
+        f'<ellipse cx="35" cy="71" rx="6.5" ry="4.2" fill="{cheek}" opacity=".8"/>'
+        f'<ellipse cx="85" cy="71" rx="6.5" ry="4.2" fill="{cheek}" opacity=".8"/>'
+    )
     if stage == "happy":
         face = (
-            '<path d="M35,58 Q42,50 49,58" fill="none" stroke="#0f2a43" '
+            f'<path d="M37,60 Q44,51 51,60" fill="none" stroke="{ink}" '
             'stroke-width="3" stroke-linecap="round"/>'
-            '<ellipse cx="54" cy="69" rx="7" ry="4.5" fill="#ff8fab" opacity=".75"/>'
-            '<path d="M81,75 Q88,83 95,75 Q88,79 81,75 Z" fill="#c94f7c"/>'
-            + sparkle.format(x=18, y=30) + sparkle.format(x=106, y=22)
+            f'<path d="M69,60 Q76,51 83,60" fill="none" stroke="{ink}" '
+            'stroke-width="3" stroke-linecap="round"/>'
+            + cheeks
+            + f'<path d="M54,85 Q60,92 66,85 Q60,88 54,85 Z" fill="{dark}"/>'
+            + sparkle.format(x=14, y=34) + sparkle.format(x=106, y=28)
         )
     elif stage == "worried":
         face = (
-            '<path d="M34,47 Q42,43 50,48" fill="none" stroke="#0f2a43" '
+            f'<path d="M37,50 Q44,45 51,49" fill="none" stroke="{ink}" '
             'stroke-width="2.5" stroke-linecap="round"/>'
-            '<circle cx="42" cy="57" r="3" fill="#0f2a43"/>'
-            '<path d="M81,79 q3.5,-3.5 7,0 q3.5,3.5 7,0" fill="none" '
-            'stroke="#0f2a43" stroke-width="2.5" stroke-linecap="round"/>'
-            + drop.format(c="#7ec3ee", x=22, y=32)
+            f'<path d="M69,49 Q76,45 83,50" fill="none" stroke="{ink}" '
+            'stroke-width="2.5" stroke-linecap="round"/>'
+            f'<circle cx="44" cy="59" r="3" fill="{ink}"/>'
+            f'<circle cx="76" cy="59" r="3" fill="{ink}"/>'
+            + cheeks
+            + f'<path d="M53,88 q3.5,-3.5 7,0 q3.5,3.5 7,0" fill="none" '
+            f'stroke="{ink}" stroke-width="2.5" stroke-linecap="round"/>'
+            + drop.format(c="#7ec3ee", x=15, y=38)
         )
     elif stage == "over":
         face = (
-            '<path d="M35,49 L47,56 L35,63" fill="none" stroke="#0f2a43" '
+            f'<path d="M37,53 L48,59 L37,65" fill="none" stroke="{ink}" '
             'stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
-            '<path d="M81,79 q3.5,-4 7,0 q3.5,4 7,0" fill="none" '
-            'stroke="#0f2a43" stroke-width="2.5" stroke-linecap="round"/>'
-            + drop.format(c="#5aa9e6", x=18, y=30)
-            + drop.format(c="#5aa9e6", x=30, y=16)
-            + drop.format(c="#5aa9e6", x=106, y=24)
+            f'<path d="M83,53 L72,59 L83,65" fill="none" stroke="{ink}" '
+            'stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+            + cheeks
+            + f'<path d="M53,88 q3.5,-4 7,0 q3.5,4 7,0" fill="none" '
+            f'stroke="{ink}" stroke-width="2.5" stroke-linecap="round"/>'
+            + drop.format(c="#5aa9e6", x=14, y=36)
+            + drop.format(c="#5aa9e6", x=106, y=32)
+            + drop.format(c="#5aa9e6", x=98, y=52)
         )
     else:  # normal
         face = (
-            '<circle cx="42" cy="56" r="3" fill="#0f2a43"/>'
-            '<ellipse cx="54" cy="68" rx="6" ry="4" fill="#f6a8bc" opacity=".6"/>'
-            '<path d="M83,76 Q88,80 93,76" fill="none" stroke="#0f2a43" '
+            f'<circle cx="44" cy="58" r="3.4" fill="{ink}"/>'
+            f'<circle cx="76" cy="58" r="3.4" fill="{ink}"/>'
+            '<circle cx="45.2" cy="56.8" r="1.1" fill="#ffffff"/>'
+            '<circle cx="77.2" cy="56.8" r="1.1" fill="#ffffff"/>'
+            + cheeks
+            + f'<path d="M55,86 Q60,90 65,86" fill="none" stroke="{ink}" '
             'stroke-width="2.5" stroke-linecap="round"/>'
         )
     return f"""
       <svg viewBox="0 0 120 108" width="104" height="94" role="img"
            style="max-width:30vw;height:auto;">
-        <circle cx="60" cy="9" r="8" fill="#f6c453" stroke="#dda92e" stroke-width="2"/>
-        <text x="60" y="13.5" text-anchor="middle" font-size="9" font-weight="900"
+        <circle cx="60" cy="10" r="8" fill="#f6c453" stroke="#dda92e" stroke-width="2"/>
+        <text x="60" y="14.5" text-anchor="middle" font-size="9" font-weight="900"
               fill="#8a6410" font-family="'Noto Sans JP',sans-serif">¥</text>
-        <path d="M22,58 q-8,-4 -4,-12" fill="none" stroke="{stroke}" stroke-width="3"
-              stroke-linecap="round"/>
-        <ellipse cx="60" cy="64" rx="42" ry="30" fill="{body}" stroke="{stroke}" stroke-width="2"/>
-        <path d="M34,40 q4,-10 12,-6 q-2,8 -6,10 z" fill="{body}" stroke="{stroke}" stroke-width="2"/>
-        <rect x="47" y="33" width="26" height="5" rx="2.5" fill="{dark}"/>
-        <ellipse cx="99" cy="62" rx="10" ry="9" fill="{snout}" stroke="{stroke}" stroke-width="2"/>
-        <circle cx="96" cy="62" r="1.8" fill="{dark}"/>
-        <circle cx="102" cy="62" r="1.8" fill="{dark}"/>
+        <path d="M23,72 q-11,1 -10,-7 q1,-7 8,-6 q6,1 4,6" fill="none"
+              stroke="{stroke}" stroke-width="3" stroke-linecap="round"/>
+        <ellipse cx="42" cy="97" rx="9" ry="5.5" fill="{body}" stroke="{stroke}" stroke-width="2"/>
+        <ellipse cx="78" cy="97" rx="9" ry="5.5" fill="{body}" stroke="{stroke}" stroke-width="2"/>
+        <path d="M31,47 Q22,29 37,30 Q45,35 42,47 Q36,51 31,47 Z"
+              fill="{body}" stroke="{stroke}" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M89,47 Q98,29 83,30 Q75,35 78,47 Q84,51 89,47 Z"
+              fill="{body}" stroke="{stroke}" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M33,43 Q29,34 36,34 Q40,38 38,44 Q35,46 33,43 Z" fill="{snout}"/>
+        <path d="M87,43 Q91,34 84,34 Q80,38 82,44 Q85,46 87,43 Z" fill="{snout}"/>
+        <ellipse cx="60" cy="67" rx="40" ry="32" fill="{body}" stroke="{stroke}" stroke-width="2"/>
+        <rect x="47" y="32" width="26" height="5.5" rx="2.75" fill="{dark}"/>
+        <ellipse cx="60" cy="72" rx="13" ry="9.5" fill="{snout}" stroke="{stroke}" stroke-width="2"/>
+        <ellipse cx="55.5" cy="72" rx="1.9" ry="2.7" fill="{dark}"/>
+        <ellipse cx="64.5" cy="72" rx="1.9" ry="2.7" fill="{dark}"/>
         {face}
-        <rect x="34" y="90" width="8" height="9" rx="3" fill="{body}" stroke="{stroke}" stroke-width="1.5"/>
-        <rect x="78" y="90" width="8" height="9" rx="3" fill="{body}" stroke="{stroke}" stroke-width="1.5"/>
       </svg>
     """
 
@@ -862,19 +912,18 @@ with st.container(key="monthnav"):
 
 month = st.session_state["month"]
 df_all = load_all()
-df = df_all[df_all["spent_on"].str.startswith(month)] if not df_all.empty else df_all
+df = month_rows(df_all, month)
 budget = get_budget(month)
-spent = int(df["amount"].sum()) if not df.empty else 0
+spent = rows_total(df)
 remain = budget - spent
 
 # 水位サークル + 予算/使った金額 (5秒ごとに自動更新)
-@st.fragment(run_every="60s")
+@st.fragment(run_every=60)
 def live_visual(month: str):
     df_all_m = load_all()
-    df_m = (df_all_m[df_all_m["spent_on"].str.startswith(month)]
-            if not df_all_m.empty else df_all_m)
+    df_m = month_rows(df_all_m, month)
     budget_m = get_budget(month)
-    spent_m = int(df_m["amount"].sum()) if not df_m.empty else 0
+    spent_m = rows_total(df_m)
     piggy_m = piggy_total(df_all_m, date.today().strftime("%Y-%m"))
     planned_m = planned_total(month)
     st.markdown(
@@ -1175,24 +1224,37 @@ with st.container(key="sec_add"):
 
 
 # 今月の一覧 + 編集・削除 (5秒ごとに自動更新)
-@st.fragment(run_every="60s")
+@st.fragment(run_every=60)
 def month_list(month: str):
-    df_all = load_all()
-    df = (df_all[df_all["spent_on"].str.startswith(month)]
-          if not df_all.empty else df_all)
+    df = month_rows(load_all(), month)
     st.markdown("<div class='section-title'>この月の支出</div>",
                 unsafe_allow_html=True)
-    if df.empty:
+    if not df:
         st.info("この月の支出はまだありません")
         return
-    show = df.copy()
-    show["spent_on"] = pd.to_datetime(show["spent_on"]).dt.strftime("%m/%d")
-    show = show.rename(columns={"spent_on": "日付", "amount": "金額", "memo": "使い道"})
-    st.dataframe(show[["日付", "金額", "使い道"]], use_container_width=True,
-                 hide_index=True)
+    # st.dataframe は pandas を読み込んで起動が遅くなるため HTML テーブルで表示
+    rows_html = "".join(
+        "<tr>"
+        f"<td class='d'>{str(r['spent_on'])[5:].replace('-', '/')}</td>"
+        f"<td class='a'>{int(r['amount']):,}</td>"
+        f"<td>{html.escape(str(r['memo']))}</td>"
+        "</tr>"
+        for r in df
+    )
+    st.markdown(
+        f"""
+        <div class="exp-table-wrap">
+          <table class="exp-table">
+            <thead><tr><th>日付</th><th class="a">金額</th><th>使い道</th></tr></thead>
+            <tbody>{rows_html}</tbody>
+          </table>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
-@st.fragment(run_every="60s")
+@st.fragment(run_every=60)
 def live_repay(month: str):
     rk_v = repayment_total(month, "くるき")
     ra_v = repayment_total(month, "あかり")
@@ -1275,16 +1337,16 @@ with st.container(key="sec_list"):
     month_list(month)
 
     df_month = df
-    if not df_month.empty:
+    if df_month:
         with st.expander("支出を編集・削除する"):
             labels = {
-                int(r.id): f"{r.spent_on} / {yen(int(r.amount))}"
-                           + (f" / {r.memo}" if r.memo else "")
-                for r in df_month.itertuples()
+                int(r["id"]): f"{r['spent_on']} / {yen(int(r['amount']))}"
+                              + (f" / {r['memo']}" if r["memo"] else "")
+                for r in df_month
             }
             target_id = st.selectbox("対象を選ぶ", list(labels.keys()),
                                      format_func=lambda i: labels[i])
-            row = df_month.loc[df_month["id"] == target_id].iloc[0]
+            row = next(r for r in df_month if int(r["id"]) == int(target_id))
             e_amount = st.number_input(
                 "金額", min_value=1, step=100, value=int(row["amount"]),
                 key=f"ea_{target_id}",
@@ -1322,16 +1384,11 @@ with st.container(key="sec_list"):
                     st.rerun()
 
 
-@st.fragment(run_every="60s")
+@st.fragment(run_every=60)
 def live_months():
     df_all_m = load_all()
     months6 = [shift_month(date.today().strftime("%Y-%m"), -i) for i in range(5, -1, -1)]
-    totals = {}
-    for mm in months6:
-        if not df_all_m.empty:
-            totals[mm] = int(df_all_m.loc[df_all_m["spent_on"].str.startswith(mm), "amount"].sum())
-        else:
-            totals[mm] = 0
+    totals = {mm: rows_total(month_rows(df_all_m, mm)) for mm in months6}
     max_total = max(totals.values()) if totals else 0
     rows_html = []
     for mm in months6:
