@@ -304,13 +304,18 @@ def build_backup_payload() -> str:
         ensure_ascii=False)
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def _last_snapshot_at():
+    from sqlalchemy import func as _func
+    with engine.connect() as conn:
+        return conn.execute(
+            select(_func.max(backups_tbl.c.created_at))).scalar()
+
+
 def maybe_snapshot() -> None:
     try:
         from datetime import datetime as _dt, timedelta as _td
-        from sqlalchemy import func as _func
-        with engine.connect() as conn:
-            last = conn.execute(
-                select(_func.max(backups_tbl.c.created_at))).scalar()
+        last = _last_snapshot_at()
         if last and _dt.fromisoformat(last) > _dt.now() - _td(hours=20):
             return
         payload = build_backup_payload()
@@ -318,6 +323,7 @@ def maybe_snapshot() -> None:
             conn.execute(backups_tbl.insert().values(
                 created_at=_dt.now().isoformat(timespec="seconds"),
                 payload=payload))
+        _last_snapshot_at.clear()
     except Exception:
         pass
 
@@ -335,7 +341,7 @@ def _load_all_db() -> pd.DataFrame:
     return df
 
 
-@st.cache_data(ttl=4, show_spinner=False)
+@st.cache_data(ttl=15, show_spinner=False)
 def _load_all_cached() -> pd.DataFrame:
     return _load_all_db()
 
@@ -347,13 +353,12 @@ def load_all() -> pd.DataFrame:
 DEFAULT_BUDGET = 50000
 
 
-@st.cache_data(ttl=4, show_spinner=False)
 def get_budget(month: str) -> int:
-    with engine.connect() as conn:
-        row = conn.execute(
-            select(budgets.c.amount).where(budgets.c.month == month)
-        ).first()
-    return int(row[0]) if row else DEFAULT_BUDGET
+    # キャッシュ済みの予算一覧から引く (個別クエリはしない)
+    for r in _budget_rows():
+        if r["month"] == month:
+            return int(r["amount"])
+    return DEFAULT_BUDGET
 
 
 def set_budget(month: str, amount: int) -> None:
@@ -367,19 +372,22 @@ def set_budget(month: str, amount: int) -> None:
             )
         else:
             conn.execute(budgets.insert().values(month=month, amount=amount))
-    get_budget.clear()
     _budget_rows.clear()
 
 
-@st.cache_data(ttl=4, show_spinner=False)
-def get_repayment(month: str, person: str) -> int:
+@st.cache_data(ttl=15, show_spinner=False)
+def _legacy_repayments(month: str) -> dict:
+    """旧形式の合計入力分を2人分まとめて1クエリで取る。"""
     with engine.connect() as conn:
-        row = conn.execute(
-            select(repayments.c.amount).where(
-                repayments.c.month == month, repayments.c.person == person
-            )
-        ).first()
-    return int(row[0]) if row else 0
+        rows = conn.execute(
+            select(repayments.c.person, repayments.c.amount).where(
+                repayments.c.month == month)
+        ).all()
+    return {r[0]: int(r[1]) for r in rows}
+
+
+def get_repayment(month: str, person: str) -> int:
+    return _legacy_repayments(month).get(person, 0)
 
 
 def set_repayment(month: str, person: str, amount: int) -> None:
@@ -401,19 +409,24 @@ def set_repayment(month: str, person: str, amount: int) -> None:
                     month=month, person=person, amount=int(amount)
                 )
             )
-    get_repayment.clear()
+    _legacy_repayments.clear()
 
 
-@st.cache_data(ttl=4, show_spinner=False)
-def load_repayment_entries(month: str, person: str):
+@st.cache_data(ttl=15, show_spinner=False)
+def _repayment_entries_month(month: str):
+    """返済明細を2人分まとめて1クエリで取る。"""
     with engine.connect() as conn:
         rows = conn.execute(
             select(repayment_entries).where(
                 repayment_entries.c.month == month,
-                repayment_entries.c.person == person,
             ).order_by(repayment_entries.c.paid_on, repayment_entries.c.id)
         ).mappings().all()
     return [dict(r) for r in rows]
+
+
+def load_repayment_entries(month: str, person: str):
+    return [e for e in _repayment_entries_month(month)
+            if e["person"] == person]
 
 
 def repayment_total(month: str, person: str) -> int:
@@ -428,10 +441,10 @@ def add_repayment_entry(person: str, paid_on, amount: int, memo: str) -> None:
             month=paid_on.strftime("%Y-%m"), person=person,
             paid_on=paid_on.isoformat(), amount=int(amount),
             memo=memo or ""))
-    load_repayment_entries.clear()
+    _repayment_entries_month.clear()
 
 
-@st.cache_data(ttl=4, show_spinner=False)
+@st.cache_data(ttl=15, show_spinner=False)
 def load_planned(month: str):
     with engine.connect() as conn:
         rows = conn.execute(
@@ -464,7 +477,7 @@ def delete_repayment_entry(entry_id: int) -> None:
     with engine.begin() as conn:
         conn.execute(repayment_entries.delete().where(
             repayment_entries.c.id == entry_id))
-    load_repayment_entries.clear()
+    _repayment_entries_month.clear()
 
 
 def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
@@ -487,14 +500,14 @@ def piggy_total(df_all: pd.DataFrame, current_month: str) -> int:
     return total - total_piggy_used()
 
 
-@st.cache_data(ttl=4, show_spinner=False)
+@st.cache_data(ttl=15, show_spinner=False)
 def _budget_rows():
     with engine.connect() as conn:
         rows = conn.execute(select(budgets)).mappings().all()
     return [dict(r) for r in rows]
 
 
-@st.cache_data(ttl=4, show_spinner=False)
+@st.cache_data(ttl=15, show_spinner=False)
 def total_piggy_used() -> int:
     with engine.connect() as conn:
         row = conn.execute(select(piggy_uses.c.amount)).all()
@@ -512,7 +525,7 @@ def add_piggy_use(amount: int, memo: str = "") -> None:
     load_piggy_uses.clear()
 
 
-@st.cache_data(ttl=4, show_spinner=False)
+@st.cache_data(ttl=15, show_spinner=False)
 def load_piggy_uses(limit: int = 20):
     try:
         with engine.connect() as conn:
@@ -968,8 +981,6 @@ def piggy_use_dialog():
             st.markdown(line)
 
 
-maybe_snapshot()
-
 with st.container(key="sec_visual"):
     live_visual(month)
 
@@ -1346,3 +1357,6 @@ with st.expander("バックアップ用データ表示（ミューズの保存�
         st.session_state["backup_shown"] = True
     if st.session_state.get("backup_shown"):
         st.code(build_backup_payload(), language="json")
+
+# 日次スナップショットは表示を邪魔しないよう最後に実行する
+maybe_snapshot()
