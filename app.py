@@ -11,6 +11,7 @@
 - Secrets / 環境変数に DATABASE_URL (PostgreSQL) があればそちらを使う
 """
 
+import hashlib
 import html
 import os
 from datetime import date, datetime, timedelta
@@ -664,25 +665,66 @@ def piggy_stage(budget: int, spent: int) -> str:
     return "happy"
 
 
+def _daily_seed(month: str) -> int:
+    """日付 (JST) と月から、その日固定のシードを作る (コメントは1日1回更新)。"""
+    jst_today = (datetime.utcnow() + timedelta(hours=9)).date()
+    digest = hashlib.sha256(
+        f"{jst_today.isoformat()}|{month}".encode()).hexdigest()
+    return int(digest[:8], 16)
+
+
 def piggy_comment(month: str, rows: list, budget: int, spent: int) -> str:
-    """ブタさんの吹き出し用コメント (最大2行、<br>区切り)。"""
+    """ブタさんの吹き出し用コメント (最大2行、<br>区切り)。
+
+    使い道をアナライズし、日付シードで「どの切り口で言うか」を決める。
+    同じ日は同じ切り口・同じ言い回しになり、翌日になると切り口が変わる
+    (金額は常に最新の実データ)。使い道の傾向が同じなら似たコメントになる。
+    """
     stage = piggy_stage(budget, spent)
     if spent <= 0 or not rows:
         return "この月はまだ支出がないブー<br>のんびりいこうね✨"
+    seed = _daily_seed(month)
     totals = category_totals(rows)
     ranked = sorted(totals.items(), key=lambda kv: -kv[1])
     top_cat, top_amt = ranked[0]
     pct = top_amt / spent * 100 if spent > 0 else 0
+
+    angles = []
     if pct >= 40:
-        line1 = f"{top_cat}に{yen(top_amt)}（{pct:.0f}%）、使いすぎかも…"
+        angles.append(f"{top_cat}に{yen(top_amt)}（{pct:.0f}%）、使いすぎかも…")
     else:
-        line1 = f"{top_cat}に{yen(top_amt)}、全体の{pct:.0f}%だよ"
-    remain = budget - spent
+        angles.append([
+            f"{top_cat}に{yen(top_amt)}、全体の{pct:.0f}%だよ",
+            f"一番多いのは{top_cat}で{yen(top_amt)}だブー",
+        ][seed % 2])
+    if len(ranked) > 1:
+        angles.append(f"2番目は{ranked[1][0]}で{yen(ranked[1][1])}だね")
+    biggest = max(rows, key=lambda r: int(r["amount"]))
+    angles.append(
+        f"一番大きいのは{html.escape(str(biggest['memo']))}の"
+        f"{yen(int(biggest['amount']))}だブー")
+    counts: dict = {}
+    for r in rows:
+        c = classify_memo(str(r["memo"]))
+        counts[c] = counts.get(c, 0) + 1
+    freq_cat, freq_n = max(counts.items(), key=lambda kv: kv[1])
+    if freq_n >= 3:
+        angles.append(f"{freq_cat}は{freq_n}回も使ってるよ")
+    akari = sum(int(r["amount"]) for r in rows if "あかり" in str(r["memo"]))
+    if akari > 0:
+        angles.append(f"あかり分が{yen(akari)}、全体の{akari / spent * 100:.0f}%だよ")
     today = date.today()
+    if month == today.strftime("%Y-%m") and today.day > 1:
+        angles.append(f"1日平均{yen(spent // today.day)}ペースで使ってるブー")
+    line1 = angles[seed % len(angles)]
+
+    remain = budget - spent
     if remain < 0:
-        line2 = f"{yen(-remain)}オーバーだブー（＞＜）"
+        line2 = [
+            f"{yen(-remain)}オーバーだブー（＞＜）",
+            f"予算を{yen(-remain)}超えちゃったブー…",
+        ][seed % 2]
     elif month == today.strftime("%Y-%m"):
-        # 月末までの残り日数 (今日を含む)
         if today.month == 12:
             next_first = date(today.year + 1, 1, 1)
         else:
@@ -690,11 +732,20 @@ def piggy_comment(month: str, rows: list, budget: int, spent: int) -> str:
         days_left = (next_first - today).days
         per_day = remain // days_left if days_left > 0 else remain
         if stage == "worried":
-            line2 = f"残り少ないブー…1日{yen(per_day)}ペースだよ"
+            line2 = [
+                f"残り少ないブー…1日{yen(per_day)}ペースだよ",
+                f"あと{days_left}日、1日{yen(per_day)}で乗り切ろうブー",
+            ][seed % 2]
         elif stage == "happy":
-            line2 = f"あと{days_left}日、1日{yen(per_day)}ペースで余裕だブー✨"
+            line2 = [
+                f"あと{days_left}日、1日{yen(per_day)}ペースで余裕だブー✨",
+                f"まだ余裕あるブー✨1日{yen(per_day)}使えるよ",
+            ][seed % 2]
         else:
-            line2 = f"あと{days_left}日、1日{yen(per_day)}ペースだよ"
+            line2 = [
+                f"あと{days_left}日、1日{yen(per_day)}ペースだよ",
+                f"残り{yen(remain)}、あと{days_left}日だブー",
+            ][seed % 2]
     elif month < today.strftime("%Y-%m"):
         line2 = "予算内におさまったよ、えらいブー✨"
     elif len(ranked) > 1:
